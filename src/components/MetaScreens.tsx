@@ -9,7 +9,19 @@ import { DeckModal } from './DeckModal';
 import { PokemonSprite } from './PokemonSprite';
 
 /* ==================== Title Screen ==================== */
-export const TitleScreen: React.FC<{ onStart: () => void }> = ({ onStart }) => {
+interface TitleScreenProps {
+  onStart: () => void;
+  hasSavedRun?: boolean;
+  savedFloor?: number;
+  onResume?: () => void;
+}
+
+export const TitleScreen: React.FC<TitleScreenProps> = ({
+  onStart,
+  hasSavedRun = false,
+  savedFloor = 0,
+  onResume,
+}) => {
   const line = getPokemonLine('charmander');
 
   return (
@@ -28,12 +40,12 @@ export const TitleScreen: React.FC<{ onStart: () => void }> = ({ onStart }) => {
           {line.stages.map((st, idx) => (
             <React.Fragment key={st.dexId}>
               <div className={`evo-mini-box ${idx === 2 ? 'featured' : ''}`}>
-                <PokemonSprite dexId={st.dexId} name={st.name} size={86} />
+                <PokemonSprite dexId={st.dexId} name={st.name} size={76} />
                 <div className="evo-mini-name">{st.name}</div>
                 <div className="evo-mini-sub">{st.abilityName}</div>
               </div>
               {idx < line.stages.length - 1 && (
-                <ArrowRight size={20} color="#fb923c" />
+                <ArrowRight size={18} color="#fb923c" className="evo-arrow" />
               )}
             </React.Fragment>
           ))}
@@ -54,14 +66,26 @@ export const TitleScreen: React.FC<{ onStart: () => void }> = ({ onStart }) => {
           </div>
         </div>
 
-        <button
-          type="button"
-          className="btn btn-primary"
-          style={{ padding: '14px 36px', fontSize: 17 }}
-          onClick={onStart}
-        >
-          带着小火龙出发 <ArrowRight size={18} />
-        </button>
+        <div className="title-actions">
+          {hasSavedRun && onResume && (
+            <button
+              type="button"
+              className="btn btn-gold"
+              style={{ padding: '13px 26px', fontSize: 16 }}
+              onClick={onResume}
+            >
+              继续上次进度（第 {savedFloor} 层）
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ padding: '13px 32px', fontSize: 16 }}
+            onClick={onStart}
+          >
+            {hasSavedRun ? '开始新冒险' : '带着小火龙出发'} <ArrowRight size={18} />
+          </button>
+        </div>
       </div>
     </main>
   );

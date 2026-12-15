@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { CombatScreen } from './components/CombatScreen';
 import { DeckModal } from './components/DeckModal';
 import { MapScreen } from './components/MapScreen';
@@ -21,24 +21,63 @@ import {
 } from './engine/runEngine';
 import { RunState } from './types/game';
 
+const SAVE_KEY = 'poke-spire-run-v1';
+
+function loadSavedRun(): RunState | null {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as RunState;
+    if (!parsed || !parsed.deck || !parsed.map || parsed.screen === 'title') {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export const App: React.FC = () => {
+  const [savedRun, setSavedRun] = useState<RunState | null>(() => loadSavedRun());
   const [run, setRun] = useState<RunState>(() => ({
     ...createNewRun('charmander'),
     screen: 'title',
   }));
   const [deckModalOpen, setDeckModalOpen] = useState(false);
 
+  useEffect(() => {
+    try {
+      if (run.screen === 'title') return;
+      if (run.screen === 'victory' || run.screen === 'defeat') {
+        localStorage.removeItem(SAVE_KEY);
+        setSavedRun(null);
+      } else {
+        localStorage.setItem(SAVE_KEY, JSON.stringify(run));
+        setSavedRun(run);
+      }
+    } catch {
+      // Ignore storage quota / private mode failures
+    }
+  }, [run]);
+
   const handleStartNewRun = useCallback(() => {
     setDeckModalOpen(false);
-    setRun(createNewRun('charmander'));
+    const fresh = createNewRun('charmander');
+    setRun(fresh);
   }, []);
+
+  const handleResumeRun = useCallback(() => {
+    if (!savedRun) return;
+    setDeckModalOpen(false);
+    setRun(savedRun);
+  }, [savedRun]);
 
   const handleBackToTitle = useCallback(() => {
     setDeckModalOpen(false);
-    setRun({
-      ...createNewRun('charmander'),
+    setRun((prev) => ({
+      ...prev,
       screen: 'title',
-    });
+    }));
   }, []);
 
   const handleSelectNode = useCallback((nodeId: string) => {
@@ -252,7 +291,14 @@ export const App: React.FC = () => {
         />
       )}
 
-      {run.screen === 'title' && <TitleScreen onStart={handleStartNewRun} />}
+      {run.screen === 'title' && (
+        <TitleScreen
+          onStart={handleStartNewRun}
+          hasSavedRun={Boolean(savedRun)}
+          savedFloor={savedRun?.currentFloor ?? 0}
+          onResume={handleResumeRun}
+        />
+      )}
 
       {run.screen === 'map' && <MapScreen run={run} onSelectNode={handleSelectNode} />}
 

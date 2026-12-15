@@ -308,8 +308,25 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
           <div className="energy-orb" title="当前可用能量 / 每回合上限">
             {combat.energy}/{combat.maxEnergy}
           </div>
-          <button type="button" className="pile-btn" onClick={() => setPileView('draw')}>
-            抽牌堆 ({combat.drawPile.length})
+          <div className="pile-group">
+            <button type="button" className="pile-btn" onClick={() => setPileView('draw')}>
+              抽牌 ({combat.drawPile.length})
+            </button>
+            <button
+              type="button"
+              className="pile-btn mobile-only-pile"
+              onClick={() => setPileView('discard')}
+            >
+              弃牌 ({combat.discardPile.length})
+            </button>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary mobile-end-turn"
+            disabled={combat.phase !== 'player_turn'}
+            onClick={onEndTurn}
+          >
+            结束回合
           </button>
         </div>
 
@@ -337,7 +354,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
           })}
           {combat.hand.length === 0 && combat.phase === 'player_turn' && (
             <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-              手牌已打空，点击右侧「结束回合」。
+              手牌已打空，点击「结束回合」。
             </div>
           )}
         </div>
