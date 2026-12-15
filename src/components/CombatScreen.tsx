@@ -1,0 +1,379 @@
+import React, { useEffect, useState } from 'react';
+import { ArrowRight, Shield, Sparkles, Swords } from 'lucide-react';
+import { getCardDef } from '../data/cards';
+import { getPokemonStage } from '../data/pokemon';
+import {
+  computeCardDamage,
+  computeEnemyIntentDamage,
+  getCardCost,
+  isBlazeActive,
+} from '../engine/combatEngine';
+import { CardInstance, EnemyInstance, RunState } from '../types/game';
+import { CardView } from './CardView';
+import { DeckModal } from './DeckModal';
+import { PokemonSprite } from './PokemonSprite';
+
+interface CombatScreenProps {
+  run: RunState;
+  onPlayCard: (cardUid: string, targetEnemyUid?: string) => void;
+  onEndTurn: () => void;
+  onClaimVictory: () => void;
+}
+
+export const CombatScreen: React.FC<CombatScreenProps> = ({
+  run,
+  onPlayCard,
+  onEndTurn,
+  onClaimVictory,
+}) => {
+  const combat = run.combat!;
+  const stage = getPokemonStage(run.pokemonLineId, run.stageIndex);
+  const [selectedUid, setSelectedUid] = useState<string | null>(null);
+  const [pileView, setPileView] = useState<'draw' | 'discard' | null>(null);
+
+  const aliveEnemies = combat.enemies.filter((e) => e.hp > 0);
+  const selectedCard = combat.hand.find((c) => c.uid === selectedUid) ?? null;
+
+  useEffect(() => {
+    setSelectedUid(null);
+  }, [combat.turn, combat.hand.length]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === 'e' && combat.phase === 'player_turn' && !pileView) {
+        onEndTurn();
+      }
+      if (e.key === 'Escape') {
+        setSelectedUid(null);
+        setPileView(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [combat.phase, onEndTurn, pileView]);
+
+  const handleCardClick = (card: CardInstance) => {
+    if (combat.phase !== 'player_turn') return;
+    if (combat.energy < getCardCost(card)) return;
+
+    const def = getCardDef(card.defId);
+
+    // 自身 / 全体牌，或者场上只剩 1 个敌人时：单击直接打出！
+    if (def.target !== 'enemy' || aliveEnemies.length <= 1) {
+      onPlayCard(card.uid, aliveEnemies[0]?.uid);
+      setSelectedUid(null);
+      return;
+    }
+
+    // 多敌人时：再次点击已选中牌默认打第一个敌人；否则进入点选目标态
+    if (selectedUid === card.uid) {
+      onPlayCard(card.uid, aliveEnemies[0]?.uid);
+      setSelectedUid(null);
+    } else {
+      setSelectedUid(card.uid);
+    }
+  };
+
+  const handleEnemyClick = (enemy: EnemyInstance) => {
+    if (combat.phase !== 'player_turn' || enemy.hp <= 0) return;
+    if (!selectedCard) return;
+    onPlayCard(selectedCard.uid, enemy.uid);
+    setSelectedUid(null);
+  };
+
+  const renderIntent = (enemy: EnemyInstance) => {
+    const move = enemy.currentMove;
+    const isAttack = Boolean(move.damage);
+    const dmg = computeEnemyIntentDamage(enemy, combat.playerStatuses, move);
+    const hits = move.hits ?? 1;
+
+    const pillClass = isAttack
+      ? 'attack'
+      : move.block && !move.strength && !move.heal
+        ? 'defend'
+        : 'buff';
+
+    return (
+      <div className={`intent-pill ${pillClass}`} title={`${move.name}：${move.desc}`}>
+        {isAttack ? (
+          <>
+            <Swords size={13} />
+            <span>
+              {move.name} · {hits > 1 ? `${dmg}×${hits}` : dmg}
+            </span>
+          </>
+        ) : move.block && !move.strength && !move.heal ? (
+          <>
+            <Shield size={13} />
+            <span>
+              {move.name} · +{move.block}盾
+            </span>
+          </>
+        ) : (
+          <>
+            <Sparkles size={13} />
+            <span>
+              {move.name}
+              {move.heal ? ` · +${move.heal}血` : ''}
+              {move.strength ? ` · +${move.strength}力` : ''}
+              {move.block ? ` · +${move.block}盾` : ''}
+            </span>
+          </>
+        )}
+      </div>
+    );
+  };
+
+  const playerPopups = combat.popups.filter((p) => p.targetId === 'player');
+  const hpPct = Math.max(0, Math.min(100, (run.hp / run.maxHp) * 100));
+  const latestLog = combat.log[combat.log.length - 1];
+
+  return (
+    <main className="combat-screen">
+      {/* ===== Battle Arena ===== */}
+      <section className="arena">
+        <div className="turn-banner">
+          <span>第 {combat.turn} 回合</span>
+          <span>·</span>
+          <span>
+            {selectedCard
+              ? `请点击目标敌人打出「${getCardDef(selectedCard.defId).name}」（或再点一次牌面）`
+              : combat.phase === 'victory'
+                ? '战斗胜利！'
+                : '点击手牌出招'}
+          </span>
+        </div>
+
+        {/* Player Side */}
+        <div className="combatant-card">
+          <div className="sprite-stage player">
+            <div className="popup-stack">
+              {playerPopups.map((p) => (
+                <span key={p.id} className="popup-tag" style={{ color: p.color }}>
+                  {p.text}
+                </span>
+              ))}
+            </div>
+            <div className="sprite-shadow" />
+            <PokemonSprite dexId={stage.dexId} name={stage.name} size={142} />
+          </div>
+
+          <div className="hp-bar-wrap">
+            <div className="hp-bar-header">
+              <span>{stage.name}</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                {combat.playerBlock > 0 && (
+                  <span className="block-badge">
+                    <Shield size={11} /> {combat.playerBlock}
+                  </span>
+                )}
+                <span>
+                  {run.hp}/{run.maxHp}
+                </span>
+              </span>
+            </div>
+            <div className="hp-track">
+              <div
+                className={`hp-fill player ${isBlazeActive(run) ? 'low' : ''}`}
+                style={{ width: `${hpPct}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="status-row">
+            {isBlazeActive(run) && <span className="status-chip burn">🔥 猛火触发</span>}
+            {combat.playerStatuses.strength !== 0 && (
+              <span className="status-chip strength">力量 +{combat.playerStatuses.strength}</span>
+            )}
+            {combat.playerStatuses.sunnyBurn > 0 && (
+              <span className="status-chip sunny">
+                ☀️ 大晴天 {combat.playerStatuses.sunnyBurn}/回合
+              </span>
+            )}
+            {combat.playerStatuses.weak > 0 && (
+              <span className="status-chip weak">虚弱 {combat.playerStatuses.weak}</span>
+            )}
+            {combat.playerStatuses.vulnerable > 0 && (
+              <span className="status-chip vulnerable">
+                易伤 {combat.playerStatuses.vulnerable}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Enemy Side */}
+        <div className="enemies-zone">
+          {combat.enemies.map((enemy) => {
+            const enemyHpPct = Math.max(0, Math.min(100, (enemy.hp / enemy.maxHp) * 100));
+            const isTargetable = Boolean(selectedCard && enemy.hp > 0);
+            const enemyPopups = combat.popups.filter((p) => p.targetId === enemy.uid);
+
+            return (
+              <div
+                key={enemy.uid}
+                className={`combatant-card ${isTargetable ? 'targetable' : ''} ${enemy.hp <= 0 ? 'dead' : ''}`}
+                onClick={() => handleEnemyClick(enemy)}
+              >
+                {enemy.hp > 0 && renderIntent(enemy)}
+
+                <div className={`sprite-stage ${enemy.isBoss ? 'boss' : ''}`}>
+                  <div className="popup-stack">
+                    {enemyPopups.map((p) => (
+                      <span key={p.id} className="popup-tag" style={{ color: p.color }}>
+                        {p.text}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="sprite-shadow" />
+                  <PokemonSprite
+                    dexId={enemy.dexId}
+                    name={enemy.name}
+                    size={enemy.isBoss ? 168 : 132}
+                  />
+                </div>
+
+                <div className="hp-bar-wrap">
+                  <div className="hp-bar-header">
+                    <span>{enemy.name}</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      {enemy.block > 0 && (
+                        <span className="block-badge">
+                          <Shield size={11} /> {enemy.block}
+                        </span>
+                      )}
+                      <span>
+                        {enemy.hp}/{enemy.maxHp}
+                      </span>
+                    </span>
+                  </div>
+                  <div className="hp-track">
+                    <div className="hp-fill" style={{ width: `${enemyHpPct}%` }} />
+                  </div>
+                </div>
+
+                <div className="status-row">
+                  {enemy.statuses.burn > 0 && (
+                    <span className="status-chip burn" title="敌人回合结束扣血并减1层">
+                      🔥 灼烧 {enemy.statuses.burn}
+                    </span>
+                  )}
+                  {enemy.statuses.strength > 0 && (
+                    <span className="status-chip strength">力量 +{enemy.statuses.strength}</span>
+                  )}
+                  {enemy.statuses.vulnerable > 0 && (
+                    <span className="status-chip vulnerable">
+                      易伤 {enemy.statuses.vulnerable}
+                    </span>
+                  )}
+                  {enemy.statuses.weak > 0 && (
+                    <span className="status-chip weak">虚弱 {enemy.statuses.weak}</span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* ===== Log Strip or Victory Banner ===== */}
+      {combat.phase === 'victory' ? (
+        <div
+          className="combat-log-strip"
+          style={{
+            borderColor: 'rgba(74, 222, 128, 0.5)',
+            background: 'rgba(20, 83, 45, 0.35)',
+            color: '#dcfce7',
+            padding: '12px 18px',
+          }}
+        >
+          <span style={{ fontWeight: 700, fontSize: 15 }}>
+            🎉 击败了全部敌人！准备领取战利品并构建牌组。
+          </span>
+          <button type="button" className="btn btn-primary" onClick={onClaimVictory}>
+            领取奖励 <ArrowRight size={16} />
+          </button>
+        </div>
+      ) : (
+        <div className="combat-log-strip">
+          <span>{latestLog ? latestLog.text : '战斗进行中...'}</span>
+          <span>
+            消耗堆：{combat.exhaustPile.length} · 快捷键：按 <kbd>E</kbd> 结束回合
+          </span>
+        </div>
+      )}
+
+      {/* ===== Hand & Energy Dock ===== */}
+      <section className="hand-dock">
+        <div className="energy-box">
+          <div className="energy-orb" title="当前可用能量 / 每回合上限">
+            {combat.energy}/{combat.maxEnergy}
+          </div>
+          <button type="button" className="pile-btn" onClick={() => setPileView('draw')}>
+            抽牌堆 ({combat.drawPile.length})
+          </button>
+        </div>
+
+        <div className="hand-cards">
+          {combat.hand.map((card) => {
+            const cost = getCardCost(card);
+            const canAfford = combat.energy >= cost && combat.phase === 'player_turn';
+            const def = getCardDef(card.defId);
+            const liveDamage =
+              def.cardType === 'attack'
+                ? computeCardDamage(run, combat, card, aliveEnemies[0])
+                : null;
+
+            return (
+              <CardView
+                key={card.uid}
+                card={card}
+                playable={combat.phase === 'player_turn'}
+                canAfford={canAfford}
+                selected={selectedUid === card.uid}
+                liveDamage={liveDamage}
+                onClick={() => handleCardClick(card)}
+              />
+            );
+          })}
+          {combat.hand.length === 0 && combat.phase === 'player_turn' && (
+            <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>
+              手牌已打空，点击右侧「结束回合」。
+            </div>
+          )}
+        </div>
+
+        <div className="end-turn-col">
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ padding: '14px 16px', fontSize: 15 }}
+            disabled={combat.phase !== 'player_turn'}
+            onClick={onEndTurn}
+          >
+            结束回合
+          </button>
+          <button type="button" className="pile-btn" onClick={() => setPileView('discard')}>
+            弃牌堆 ({combat.discardPile.length})
+          </button>
+        </div>
+      </section>
+
+      {pileView === 'draw' && (
+        <DeckModal
+          title="抽牌堆"
+          subtitle="仅展示牌堆内卡牌（按牌序检视）"
+          cards={combat.drawPile}
+          onClose={() => setPileView(null)}
+        />
+      )}
+      {pileView === 'discard' && (
+        <DeckModal
+          title="弃牌堆"
+          subtitle="抽牌堆空时将洗回抽牌堆"
+          cards={combat.discardPile}
+          onClose={() => setPileView(null)}
+        />
+      )}
+    </main>
+  );
+};

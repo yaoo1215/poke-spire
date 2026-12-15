@@ -1,0 +1,35 @@
+import { StatusEffects } from '../types/game';
+
+let _uidCounter = 1;
+
+export function nextUid(prefix = 'id'): string {
+  _uidCounter += 1;
+  return `${prefix}_${_uidCounter}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function randomInt(min: number, max: number): number {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+export function shuffle<T>(arr: readonly T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+export function pickRandomDistinct<T>(arr: readonly T[], count: number): T[] {
+  return shuffle(arr).slice(0, Math.min(count, arr.length));
+}
+
+export function createEmptyStatuses(): StatusEffects {
+  return {
+    burn: 0,
+    strength: 0,
+    vulnerable: 0,
+    weak: 0,
+    sunnyBurn: 0,
+  };
+}
