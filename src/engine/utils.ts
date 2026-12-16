@@ -38,6 +38,8 @@ export function createEmptyStatuses(): StatusEffects {
     tempThorns: 0,
     frost: 0,
     frozen: 0,
+    freezeCount: 0,
+    freezeImmune: 0,
     poison: 0,
     poisonTurns: 0,
     venomMist: 0,

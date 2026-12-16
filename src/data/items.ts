@@ -126,7 +126,7 @@ export const HELD_ITEMS: Record<string, HeldItemDefinition> = {
     name: '神秘水滴',
     price: 115,
     icon: '💧',
-    description: '所有水/冰系攻击伤害 +2；每场战斗开始获得 2 层「水压」。',
+    description: '所有水系攻击伤害 +1；每场战斗开始获得 1 层「水压」。',
     onlyForType: 'water',
   },
   never_melt_ice: {
@@ -134,7 +134,7 @@ export const HELD_ITEMS: Record<string, HeldItemDefinition> = {
     name: '不融冰',
     price: 120,
     icon: '❄️',
-    description: '每次施加「寒霜」时，额外多施加 1 层寒霜（更快冻结敌人！）。',
+    description: '所有冰系攻击伤害 +1；每回合首次施加「寒霜」时，额外多施加 1 层寒霜。',
     onlyForType: 'water',
   },
 

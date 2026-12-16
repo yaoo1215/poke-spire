@@ -18,6 +18,12 @@ import { createEmptyStatuses, nextUid, pickRandomDistinct, shuffle } from './uti
 
 export const MAX_WATER_PRESSURE = 5;
 export const SHELL_ARMOR_CAP = 18;
+export const BASE_FROST_THRESHOLD = 6;
+export const FROST_THRESHOLD_STEP = 2;
+
+export function getFrostThreshold(enemy: EnemyInstance): number {
+  return BASE_FROST_THRESHOLD + (enemy.statuses.freezeCount ?? 0) * FROST_THRESHOLD_STEP;
+}
 
 let _eventCounter = 1;
 function nextEventId(): number {
@@ -249,8 +255,11 @@ export function computeCardDamage(
     if (stage.shieldedWaterBonus > 0 && combat.playerBlock > 0) {
       dmg += stage.shieldedWaterBonus;
     }
-    if (run.items.includes('mystic_water')) {
-      dmg += 2;
+    if (def.element === 'water' && run.items.includes('mystic_water')) {
+      dmg += 1;
+    }
+    if (def.element === 'ice' && run.items.includes('never_melt_ice')) {
+      dmg += 1;
     }
   }
 
@@ -390,7 +399,7 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     playerStatuses.strength += 2;
   }
   if (run.items.includes('mystic_water')) {
-    playerStatuses.waterPressure += 2;
+    playerStatuses.waterPressure += 1;
   }
 
   const startBlock = run.items.includes('dragon_fang') ? 6 : 0;
@@ -472,6 +481,7 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     selectedCardUid: null,
     playedFireThisTurn: false,
     playedSkillThisTurn: false,
+    appliedFrostThisTurn: false,
     cardsPlayedThisTurn: 0,
     focusSashUsed: false,
     sitrusUsed: false,
@@ -612,25 +622,42 @@ function applyFrostToEnemy(
   log: CombatLogEntry[]
 ): EnemyInstance {
   if (amount <= 0 || enemy.hp <= 0) return enemy;
-  const actualAmount = adjustThermalStackForThickFat(enemy, amount, popups);
   const statuses = { ...enemy.statuses };
 
   if (statuses.frozen > 0) {
-    // 已处于冰冻时最多蓄积到 4 层，避免单回合叠无限永冻
-    statuses.frost = Math.min(4, statuses.frost + actualAmount);
     popups.push({
       id: nextEventId(),
       targetId: enemy.uid,
-      text: `+${actualAmount} 寒霜`,
-      color: '#67e8f9',
+      text: '🧊 已冰冻(不叠霜)',
+      color: '#94a3b8',
     });
-    return { ...enemy, statuses };
+    return enemy;
   }
 
+  if ((statuses.freezeImmune ?? 0) > 0) {
+    popups.push({
+      id: nextEventId(),
+      targetId: enemy.uid,
+      text: '🧊 抗寒免疫!',
+      color: '#94a3b8',
+    });
+    log.push({
+      id: nextEventId(),
+      text: `🧊 ${enemy.name} 刚解冻处于「抗寒免疫」，本回合免疫寒霜叠加！`,
+      tone: 'system',
+    });
+    return enemy;
+  }
+
+  const actualAmount = adjustThermalStackForThickFat(enemy, amount, popups);
+  const threshold = getFrostThreshold(enemy);
+
   statuses.frost += actualAmount;
-  if (statuses.frost >= 5) {
-    statuses.frost -= 5;
+  if (statuses.frost >= threshold) {
+    statuses.frost = 0;
     statuses.frozen = 1;
+    statuses.freezeCount = (statuses.freezeCount ?? 0) + 1;
+    const nextThreshold = BASE_FROST_THRESHOLD + statuses.freezeCount * FROST_THRESHOLD_STEP;
     popups.push({
       id: nextEventId(),
       targetId: enemy.uid,
@@ -639,14 +666,14 @@ function applyFrostToEnemy(
     });
     log.push({
       id: nextEventId(),
-      text: `❄️ ${enemy.name} 寒霜叠满 5 层，陷入「冰冻」（下回合无法行动）！`,
+      text: `❄️ ${enemy.name} 寒霜叠满 ${threshold} 层，陷入「冰冻」（解冻后免疫 1 回合，下次冻结需 ${nextThreshold} 层）！`,
       tone: 'block',
     });
   } else {
     popups.push({
       id: nextEventId(),
       targetId: enemy.uid,
-      text: `❄️ 寒霜 ${statuses.frost}/5`,
+      text: `❄️ 寒霜 ${statuses.frost}/${threshold}`,
       color: '#67e8f9',
     });
   }
@@ -1145,8 +1172,10 @@ export function playCardInCombat(
   }
 
   const burnBonus = run.items.includes('wide_lens') ? 2 : 0;
-  const frostBonus = run.items.includes('never_melt_ice') ? 1 : 0;
+  const frostBonus =
+    run.items.includes('never_melt_ice') && !combat.appliedFrostThisTurn ? 1 : 0;
   const poisonBonus = run.items.includes('black_sludge') ? 1 : 0;
+  const nextAppliedFrostThisTurn = Boolean(combat.appliedFrostThisTurn || vals.frost);
 
   const runForDmg: RunState = { ...run, hp: nextHp };
   const combatForDmg: CombatState = { ...combat, enemies, playerBlock, playerStatuses };
@@ -1478,6 +1507,7 @@ export function playCardInCombat(
       selectedCardUid: null,
       playedFireThisTurn: wasFireAlreadyPlayed || def.element === 'fire',
       playedSkillThisTurn: wasSkillAlreadyPlayed || def.cardType === 'skill',
+      appliedFrostThisTurn: nextAppliedFrostThisTurn,
       cardsPlayedThisTurn: nextCardsPlayed,
       sitrusUsed,
       phase: nextPhase,
@@ -1666,8 +1696,13 @@ export function endPlayerTurn(run: RunState): RunState {
     const move = enemy.currentMove;
 
     // 1. Check Frozen / Sleep before enemy acts!
+    let justThawedThisTurn = false;
     if (enemy.statuses.frozen > 0) {
       enemy.statuses.frozen = Math.max(0, enemy.statuses.frozen - 1);
+      if (enemy.statuses.frozen === 0) {
+        enemy.statuses.freezeImmune = 1;
+        justThawedThisTurn = true;
+      }
       popups.push({
         id: nextEventId(),
         targetId: enemy.uid,
@@ -1676,7 +1711,7 @@ export function endPlayerTurn(run: RunState): RunState {
       });
       log.push({
         id: nextEventId(),
-        text: `❄️ ${enemy.name} 处于冰冻状态，本回合无法行动！（已解冻）`,
+        text: `❄️ ${enemy.name} 处于冰冻状态，本回合无法行动！（已解冻，下回合获得抗寒免疫）`,
         tone: 'block',
       });
     } else if (enemy.statuses.sleep > 0) {
@@ -1968,6 +2003,9 @@ export function endPlayerTurn(run: RunState): RunState {
 
     if (enemy.statuses.weak > 0) enemy.statuses.weak -= 1;
     if (enemy.statuses.vulnerable > 0) enemy.statuses.vulnerable -= 1;
+    if (!justThawedThisTurn && (enemy.statuses.freezeImmune ?? 0) > 0) {
+      enemy.statuses.freezeImmune = Math.max(0, (enemy.statuses.freezeImmune ?? 0) - 1);
+    }
 
     enemies[i] = enemy;
   }
@@ -2221,6 +2259,7 @@ export function endPlayerTurn(run: RunState): RunState {
       selectedCardUid: null,
       playedFireThisTurn: false,
       playedSkillThisTurn: false,
+      appliedFrostThisTurn: false,
       cardsPlayedThisTurn: 0,
       focusSashUsed,
       sitrusUsed,

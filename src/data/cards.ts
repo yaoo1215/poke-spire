@@ -555,7 +555,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     base: { damage: 4, frost: 2 },
     upgraded: { damage: 7, frost: 3 },
     description: (u) =>
-      `对所有敌人造成 ${u ? 7 : 4} 伤害并施加 ${u ? 3 : 2} 层「寒霜」（满5层冻结1回合）。`,
+      `对所有敌人造成 ${u ? 7 : 4} 伤害并施加 ${u ? 3 : 2} 层「寒霜」（满6层冻结，每次冻结上限+2且解冻免疫1回合）。`,
   },
   icy_wind: {
     id: 'icy_wind',
@@ -596,9 +596,9 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     archetypeTag: '冰控',
     cost: 1,
     target: 'enemy',
-    base: { block: 8, frost: 2 },
-    upgraded: { block: 12, frost: 3 },
-    description: (u) => `获得 ${u ? 12 : 8} 点格挡，并对目标施加 ${u ? 3 : 2} 层「寒霜」。`,
+    base: { block: 8, frost: 1 },
+    upgraded: { block: 12, frost: 2 },
+    description: (u) => `获得 ${u ? 12 : 8} 点格挡，并对目标施加 ${u ? 2 : 1} 层「寒霜」。`,
   },
   ice_beam: {
     id: 'ice_beam',
@@ -610,10 +610,10 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     archetypeTag: '冰控',
     cost: 1,
     target: 'enemy',
-    base: { damage: 10, frost: 3 },
-    upgraded: { damage: 14, frost: 4 },
+    base: { damage: 10, frost: 2 },
+    upgraded: { damage: 14, frost: 3 },
     description: (u) =>
-      `造成 ${u ? 14 : 10} 点冰系伤害，施加 ${u ? 4 : 3} 层「寒霜」（满5层立刻冰冻！）。`,
+      `造成 ${u ? 14 : 10} 点冰系伤害，施加 ${u ? 3 : 2} 层「寒霜」（叠满上限立刻冰冻！）。`,
   },
   haze: {
     id: 'haze',

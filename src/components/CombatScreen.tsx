@@ -6,6 +6,7 @@ import {
   computeCardDamage,
   computeEnemyIntentDamage,
   getCardCost,
+  getFrostThreshold,
   isBlazeActive,
 } from '../engine/combatEngine';
 import { CardInstance, EnemyInstance, RunState } from '../types/game';
@@ -441,12 +442,25 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                     </span>
                   )}
                   {enemy.statuses.frost > 0 && (
-                    <span className="status-chip frost" title="叠满5层触发冰冻1回合">
-                      ❄️ 寒霜 {enemy.statuses.frost}/5
+                    <span
+                      className="status-chip frost"
+                      title={`叠满 ${getFrostThreshold(enemy)} 层触发冰冻 1 回合（每次冻结后上限 +2，解冻后免疫寒霜 1 回合）`}
+                    >
+                      ❄️ 寒霜 {enemy.statuses.frost}/{getFrostThreshold(enemy)}
                     </span>
                   )}
                   {enemy.statuses.frozen > 0 && (
-                    <span className="status-chip frost">🧊 冰冻</span>
+                    <span className="status-chip frost" title="冰冻期间无法行动，且不会叠加新的寒霜">
+                      🧊 冰冻
+                    </span>
+                  )}
+                  {(enemy.statuses.freezeImmune ?? 0) > 0 && (
+                    <span
+                      className="status-chip weak"
+                      title="刚从冰冻中解冻，本回合免疫寒霜叠加（防止无限永冻）"
+                    >
+                      🧊 抗寒免疫
+                    </span>
                   )}
                   {enemy.statuses.sleep > 0 && (
                     <span className="status-chip sleep">💤 睡眠 {enemy.statuses.sleep}</span>

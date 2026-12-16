@@ -132,8 +132,10 @@ export interface StatusEffects {
   waterPressure: number;
   waterPressurePerTurn: number;
   tempThorns: number;
-  frost: number; // Enemy: reaches 5 -> Frozen (skip 1 turn)
-  frozen: number; // Enemy: skips turn, does NOT wake on damage
+  frost: number; // Enemy: reaches threshold (6 + 2*freezeCount) -> Frozen (skip 1 turn)
+  frozen: number; // Enemy: skips turn, does NOT wake on damage; cannot stack frost while frozen
+  freezeCount: number; // Enemy: times already frozen this fight (threshold scales +2 each time)
+  freezeImmune: number; // Enemy: turns of frost immunity after thawing (prevents perma-freeze)
   // Grass / Poison / Sleep
   poison: number; // Enemy: true damage ignoring block, +1 stack per turn while active
   poisonTurns: number; // Enemy: expires after 3 turns unless refreshed by reapplying poison
@@ -332,6 +334,7 @@ export interface CombatState {
   selectedCardUid: string | null;
   playedFireThisTurn: boolean;
   playedSkillThisTurn: boolean;
+  appliedFrostThisTurn?: boolean;
   cardsPlayedThisTurn: number;
   focusSashUsed: boolean;
   sitrusUsed: boolean;
