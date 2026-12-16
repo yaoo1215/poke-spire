@@ -1,5 +1,9 @@
-import React, { useState } from 'react';
-import { getPokemonFallbackSpriteUrl, getPokemonSpriteUrl } from '../data/pokemon';
+import React, { useEffect, useState } from 'react';
+import {
+  getLocalSpritePngFallback,
+  getLocalSpriteUrl,
+  getRemoteSpriteFallback,
+} from '../data/pokemon';
 
 interface PokemonSpriteProps {
   dexId: number;
@@ -14,29 +18,46 @@ export const PokemonSprite: React.FC<PokemonSpriteProps> = ({
   size = 132,
   className = '',
 }) => {
-  const [stage, setStage] = useState<'primary' | 'fallback' | 'svg'>('primary');
+  const [stage, setStage] = useState<'local_gif' | 'local_png' | 'remote' | 'svg'>('local_gif');
+
+  useEffect(() => {
+    setStage('local_gif');
+  }, [dexId]);
 
   if (stage === 'svg') {
     return (
-      <div className={`sprite-fallback ${className}`} style={{ width: size * 0.72, height: size * 0.72 }}>
+      <div
+        className={`sprite-fallback ${className}`}
+        style={{ width: size * 0.72, height: size * 0.72 }}
+      >
         {name}
       </div>
     );
   }
 
   const src =
-    stage === 'primary'
-      ? getPokemonSpriteUrl(dexId)
-      : getPokemonFallbackSpriteUrl(dexId);
+    stage === 'local_gif'
+      ? getLocalSpriteUrl(dexId)
+      : stage === 'local_png'
+        ? getLocalSpritePngFallback(dexId)
+        : getRemoteSpriteFallback(dexId);
+
+  const isPixelGif = stage === 'local_gif' && dexId !== 10034;
 
   return (
     <img
       src={src}
       alt={name}
-      className={`sprite-img ${className}`}
+      className={`sprite-img ${isPixelGif ? 'pixel-art' : ''} ${className}`}
       style={{ width: size, height: size }}
       onError={() => {
-        setStage((prev) => (prev === 'primary' ? 'fallback' : 'svg'));
+        setStage((prev) =>
+          prev === 'local_gif'
+            ? 'local_png'
+            : prev === 'local_png'
+              ? 'remote'
+              : 'svg'
+        );
       }}
       draggable={false}
     />

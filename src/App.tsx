@@ -5,12 +5,16 @@ import { MapScreen } from './components/MapScreen';
 import {
   CenterScreen,
   EndScreen,
+  EventScreen,
   EvolutionScreen,
+  RedInviteScreen,
   RewardScreen,
   ShopScreen,
   TitleScreen,
+  TreasureScreen,
 } from './components/MetaScreens';
 import { TopHud } from './components/TopHud';
+import { getAscensionInfo, MAX_ASCENSION } from './data/ascension';
 import { endPlayerTurn, playCardInCombat } from './engine/combatEngine';
 import {
   applyEvolution,
@@ -18,17 +22,58 @@ import {
   createNewRun,
   enterMapNode,
   generateCombatReward,
+  resolveEventCardPick,
+  resolveEventChoice,
+  startSecretRedBattle,
+  transitionToNextAct,
 } from './engine/runEngine';
-import { RunState } from './types/game';
+import { MetaProgress, RunState } from './types/game';
 
-const SAVE_KEY = 'poke-spire-run-v1';
+const SAVE_KEY = 'poke-spire-run-v2';
+const META_KEY = 'poke-spire-meta-v1';
+
+const DEFAULT_META: MetaProgress = {
+  maxUnlockedAscension: 0,
+  clearedAscensions: [],
+  redDefeated: false,
+  totalRuns: 0,
+  totalWins: 0,
+};
+
+function loadMeta(): MetaProgress {
+  try {
+    const raw = localStorage.getItem(META_KEY);
+    if (!raw) return DEFAULT_META;
+    const parsed = JSON.parse(raw) as Partial<MetaProgress>;
+    return {
+      maxUnlockedAscension: Math.max(
+        0,
+        Math.min(MAX_ASCENSION, parsed.maxUnlockedAscension ?? 0)
+      ),
+      clearedAscensions: Array.isArray(parsed.clearedAscensions) ? parsed.clearedAscensions : [],
+      redDefeated: Boolean(parsed.redDefeated),
+      totalRuns: parsed.totalRuns ?? 0,
+      totalWins: parsed.totalWins ?? 0,
+    };
+  } catch {
+    return DEFAULT_META;
+  }
+}
+
+function saveMeta(meta: MetaProgress) {
+  try {
+    localStorage.setItem(META_KEY, JSON.stringify(meta));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function loadSavedRun(): RunState | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as RunState;
-    if (!parsed || !parsed.deck || !parsed.map || parsed.screen === 'title') {
+    if (!parsed || !parsed.deck || !parsed.map || parsed.screen === 'title' || !parsed.act) {
       return null;
     }
     return parsed;
@@ -38,13 +83,19 @@ function loadSavedRun(): RunState | null {
 }
 
 export const App: React.FC = () => {
+  const [meta, setMeta] = useState<MetaProgress>(() => loadMeta());
+  const [selectedAscension, setSelectedAscension] = useState<number>(
+    () => loadMeta().maxUnlockedAscension
+  );
   const [savedRun, setSavedRun] = useState<RunState | null>(() => loadSavedRun());
+  const [unlockedNextAsc, setUnlockedNextAsc] = useState<number | null>(null);
   const [run, setRun] = useState<RunState>(() => ({
-    ...createNewRun('charmander'),
+    ...createNewRun('charmander', 0),
     screen: 'title',
   }));
   const [deckModalOpen, setDeckModalOpen] = useState(false);
 
+  // Auto-save active run to localStorage
   useEffect(() => {
     try {
       if (run.screen === 'title') return;
@@ -56,19 +107,54 @@ export const App: React.FC = () => {
         setSavedRun(run);
       }
     } catch {
-      // Ignore storage quota / private mode failures
+      // Ignore storage errors
     }
   }, [run]);
 
-  const handleStartNewRun = useCallback(() => {
-    setDeckModalOpen(false);
-    const fresh = createNewRun('charmander');
-    setRun(fresh);
+  const recordVictoryMeta = useCallback((ascension: number, defeatedRed: boolean) => {
+    setMeta((prev) => {
+      const nextUnlock =
+        ascension >= prev.maxUnlockedAscension && ascension < MAX_ASCENSION
+          ? ascension + 1
+          : prev.maxUnlockedAscension;
+      if (nextUnlock > prev.maxUnlockedAscension) {
+        setUnlockedNextAsc(nextUnlock);
+      }
+      const cleared = prev.clearedAscensions.includes(ascension)
+        ? prev.clearedAscensions
+        : [...prev.clearedAscensions, ascension];
+      const next: MetaProgress = {
+        ...prev,
+        maxUnlockedAscension: nextUnlock,
+        clearedAscensions: cleared,
+        redDefeated: prev.redDefeated || defeatedRed,
+        totalWins: prev.totalWins + 1,
+      };
+      saveMeta(next);
+      return next;
+    });
   }, []);
+
+  const startRunAtLevel = useCallback((level: number) => {
+    setDeckModalOpen(false);
+    setUnlockedNextAsc(null);
+    setSelectedAscension(level);
+    setMeta((prev) => {
+      const next = { ...prev, totalRuns: prev.totalRuns + 1 };
+      saveMeta(next);
+      return next;
+    });
+    setRun(createNewRun('charmander', level));
+  }, []);
+
+  const handleStartNewRun = useCallback(() => {
+    startRunAtLevel(selectedAscension);
+  }, [selectedAscension, startRunAtLevel]);
 
   const handleResumeRun = useCallback(() => {
     if (!savedRun) return;
     setDeckModalOpen(false);
+    setUnlockedNextAsc(null);
     setRun(savedRun);
   }, [savedRun]);
 
@@ -96,8 +182,10 @@ export const App: React.FC = () => {
     setRun((prev) => {
       if (!prev.combat) return prev;
       const reward = generateCombatReward(prev, prev.combat);
+      const nextHp = reward.fullHealApplied ? prev.maxHp : prev.hp;
       return {
         ...prev,
+        hp: nextHp,
         screen: 'reward',
         reward,
       };
@@ -153,7 +241,6 @@ export const App: React.FC = () => {
     setRun((prev) => {
       if (!prev.reward) return { ...prev, screen: 'map', combat: null };
 
-      // 自动兜底领取忘记点的金币与 Boss 道具
       let nextGold = prev.gold;
       if (!prev.reward.goldClaimed) {
         nextGold += prev.reward.gold;
@@ -167,7 +254,36 @@ export const App: React.FC = () => {
         }
       }
 
-      if (prev.combat?.nodeType === 'final_boss') {
+      const nodeType = prev.combat?.nodeType;
+
+      // 击败隐藏 Boss 赤红 -> 终极胜利
+      if (nodeType === 'boss_red') {
+        recordVictoryMeta(prev.ascension, true);
+        return {
+          ...prev,
+          gold: nextGold,
+          items: nextItems,
+          defeatedRed: true,
+          screen: 'victory',
+          combat: null,
+          reward: null,
+        };
+      }
+
+      // 击败冠军青绿
+      if (nodeType === 'boss_champion') {
+        if (prev.reward.unlockRedChallenge) {
+          return {
+            ...prev,
+            gold: nextGold,
+            items: nextItems,
+            hp: prev.maxHp,
+            screen: 'red_invite',
+            combat: null,
+            reward: null,
+          };
+        }
+        recordVictoryMeta(prev.ascension, false);
         return {
           ...prev,
           gold: nextGold,
@@ -178,6 +294,7 @@ export const App: React.FC = () => {
         };
       }
 
+      // 前三位四天王战后进化
       if (prev.reward.pendingEvolutionToStage !== undefined) {
         return {
           ...prev,
@@ -192,6 +309,14 @@ export const App: React.FC = () => {
         };
       }
 
+      // 推进到下一区域
+      if (prev.reward.advanceToAct) {
+        return transitionToNextAct(
+          { ...prev, gold: nextGold, items: nextItems },
+          prev.reward.advanceToAct
+        );
+      }
+
       return {
         ...prev,
         gold: nextGold,
@@ -201,15 +326,62 @@ export const App: React.FC = () => {
         reward: null,
       };
     });
-  }, []);
+  }, [recordVictoryMeta]);
 
   const handleConfirmEvolution = useCallback((chosenCardDefId?: string) => {
     setRun((prev) => applyEvolution(prev, chosenCardDefId));
   }, []);
 
+  const handleFightRed = useCallback(() => {
+    setRun((prev) => startSecretRedBattle(prev));
+  }, []);
+
+  const handleFinishAfterRedDecline = useCallback(() => {
+    setRun((prev) => {
+      recordVictoryMeta(prev.ascension, false);
+      return { ...prev, screen: 'victory' };
+    });
+  }, [recordVictoryMeta]);
+
+  const handleClaimTreasure = useCallback((itemId?: string) => {
+    setRun((prev) => {
+      if (!prev.treasure) return { ...prev, screen: 'map' };
+      const nextItems =
+        itemId && !prev.items.includes(itemId) ? [...prev.items, itemId] : prev.items;
+      return {
+        ...prev,
+        gold: prev.gold + prev.treasure.gold,
+        items: nextItems,
+        treasure: null,
+        screen: 'map',
+      };
+    });
+  }, []);
+
+  const handleEventChoose = useCallback((choiceId: string) => {
+    setRun((prev) => resolveEventChoice(prev, choiceId));
+  }, []);
+
+  const handleEventPickCard = useCallback((cardUid: string) => {
+    setRun((prev) => resolveEventCardPick(prev, cardUid));
+  }, []);
+
+  const handleEventCancelPick = useCallback(() => {
+    setRun((prev) =>
+      prev.activeEvent
+        ? { ...prev, activeEvent: { ...prev.activeEvent, pickingCardMode: null } }
+        : prev
+    );
+  }, []);
+
+  const handleLeaveEvent = useCallback(() => {
+    setRun((prev) => ({ ...prev, activeEvent: null, screen: 'map' }));
+  }, []);
+
   const handleCenterRest = useCallback(() => {
     setRun((prev) => {
-      const heal = Math.round(prev.maxHp * 0.35);
+      const asc = getAscensionInfo(prev.ascension);
+      const heal = Math.round(prev.maxHp * asc.centerHealRatio);
       return {
         ...prev,
         hp: Math.min(prev.maxHp, prev.hp + heal),
@@ -293,9 +465,14 @@ export const App: React.FC = () => {
 
       {run.screen === 'title' && (
         <TitleScreen
-          onStart={handleStartNewRun}
+          selectedAscension={selectedAscension}
+          meta={meta}
           hasSavedRun={Boolean(savedRun)}
-          savedFloor={savedRun?.currentFloor ?? 0}
+          savedRunSummary={
+            savedRun ? `Act ${savedRun.act} · F${savedRun.currentFloor} · Lv.${savedRun.ascension}` : undefined
+          }
+          onChangeAscension={setSelectedAscension}
+          onStart={handleStartNewRun}
           onResume={handleResumeRun}
         />
       )}
@@ -322,8 +499,29 @@ export const App: React.FC = () => {
         />
       )}
 
+      {run.screen === 'treasure' && run.treasure && (
+        <TreasureScreen run={run} onClaimTreasure={handleClaimTreasure} />
+      )}
+
+      {run.screen === 'event' && run.activeEvent && (
+        <EventScreen
+          run={run}
+          onChoose={handleEventChoose}
+          onPickCard={handleEventPickCard}
+          onCancelPick={handleEventCancelPick}
+          onLeave={handleLeaveEvent}
+        />
+      )}
+
       {run.screen === 'evolution' && (
         <EvolutionScreen run={run} onConfirmEvolution={handleConfirmEvolution} />
+      )}
+
+      {run.screen === 'red_invite' && (
+        <RedInviteScreen
+          onFightRed={handleFightRed}
+          onFinishVictory={handleFinishAfterRedDecline}
+        />
       )}
 
       {run.screen === 'center' && (
@@ -348,7 +546,9 @@ export const App: React.FC = () => {
         <EndScreen
           run={run}
           won={run.screen === 'victory'}
-          onRestart={handleStartNewRun}
+          unlockedNextAscension={unlockedNextAsc}
+          onBackToTitle={handleBackToTitle}
+          onStartNextAscension={startRunAtLevel}
         />
       )}
 

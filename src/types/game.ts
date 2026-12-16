@@ -12,7 +12,10 @@ export interface CardValues {
   damage?: number;
   hits?: number;
   block?: number;
+  heal?: number;
+  selfDamage?: number;
   burn?: number;
+  doubleBurn?: boolean;
   weak?: number;
   vulnerable?: number;
   strength?: number;
@@ -22,7 +25,10 @@ export interface CardValues {
   ignoreWeak?: boolean;
   bonusBlockIfTargetBurned?: number;
   sunnyBurnPerTurn?: number;
+  extraDrawPerTurn?: number;
   comboFireRefund?: boolean;
+  damagePerCardPlayed?: number; // +X damage per card already played this turn
+  bonusHitIfCardsPlayed?: number; // extra hit if >= N cards already played this turn
 }
 
 export interface CardDefinition {
@@ -32,6 +38,7 @@ export interface CardDefinition {
   element: PokemonType;
   cardType: CardType;
   rarity: CardRarity;
+  archetypeTag?: '灼烧' | '猛火' | '疾翼' | '基础';
   cost: number;
   upgradedCost?: number;
   target: CardTarget;
@@ -52,7 +59,9 @@ export interface StatusEffects {
   strength: number;
   vulnerable: number;
   weak: number;
-  sunnyBurn: number; // Power effect: apply Burn to all enemies each turn
+  sunnyBurn: number;
+  tailwindDraw: number;
+  thorns: number;
 }
 
 export interface PokemonStage {
@@ -60,11 +69,12 @@ export interface PokemonStage {
   dexId: number;
   name: string;
   title: string;
-  hpGain: number; // stage 0 is base maxHp, stage 1/2 are bonuses on evolution
+  hpGain: number;
   abilityName: string;
   abilityDesc: string;
+  allAttackFlatBonus: number;
   fireBonusFlat: number;
-  blazeThreshold: number; // e.g. 0.5 means <= 50% HP
+  blazeThreshold: number;
   blazeBonus: number;
   startStrength: number;
 }
@@ -78,7 +88,14 @@ export interface PlayablePokemonLine {
   stages: PokemonStage[];
 }
 
-export type EnemyIntentType = 'attack' | 'defend' | 'buff' | 'debuff' | 'attack_debuff' | 'attack_heal' | 'buff_defend';
+export type EnemyIntentType =
+  | 'attack'
+  | 'defend'
+  | 'buff'
+  | 'debuff'
+  | 'attack_debuff'
+  | 'attack_heal'
+  | 'buff_defend';
 
 export interface EnemyMove {
   id: string;
@@ -89,6 +106,7 @@ export interface EnemyMove {
   block?: number;
   heal?: number;
   strength?: number;
+  thorns?: number;
   applyWeak?: number;
   applyVulnerable?: number;
   desc: string;
@@ -98,11 +116,21 @@ export interface EnemyDefinition {
   id: string;
   dexId: number;
   name: string;
-  tier: 'early' | 'mid' | 'boss1' | 'boss2' | 'final_boss';
+  tier: 'act1' | 'act2' | 'act3' | 'elite1' | 'elite2' | 'elite3' | 'boss';
   maxHp: number;
   goldMin: number;
   goldMax: number;
   moves: EnemyMove[];
+}
+
+export interface TrainerEncounter {
+  id: string;
+  trainerName: string;
+  trainerTitle: string;
+  roster: string[]; // 3 Pokémon fought sequentially (relay battle)
+  goldReward: number;
+  isChampion?: boolean;
+  isSecretRed?: boolean;
 }
 
 export interface EnemyInstance {
@@ -117,6 +145,7 @@ export interface EnemyInstance {
   moveIndex: number;
   currentMove: EnemyMove;
   isBoss: boolean;
+  isElite: boolean;
 }
 
 export interface HeldItemDefinition {
@@ -127,11 +156,24 @@ export interface HeldItemDefinition {
   description: string;
 }
 
-export type MapNodeType = 'battle' | 'center' | 'shop' | 'boss_evo1' | 'boss_evo2' | 'final_boss';
+export type MapNodeType =
+  | 'battle'
+  | 'elite'
+  | 'treasure'
+  | 'event'
+  | 'center'
+  | 'shop'
+  | 'boss_lorelei'
+  | 'boss_bruno'
+  | 'boss_agatha'
+  | 'boss_lance'
+  | 'boss_champion'
+  | 'boss_red';
 
 export interface MapNode {
   id: string;
-  floor: number; // 1 to 12
+  act: number; // 1 to 4
+  floor: number; // relative floor inside current act
   col: number; // 0 to 2
   type: MapNodeType;
   label: string;
@@ -147,7 +189,7 @@ export interface CombatLogEntry {
 
 export interface FloatingPopup {
   id: number;
-  targetId: string; // 'player' or enemy uid
+  targetId: string;
   text: string;
   color: string;
 }
@@ -166,12 +208,26 @@ export interface CombatState {
   selectedCardUid: string | null;
   playedFireThisTurn: boolean;
   playedSkillThisTurn: boolean;
+  cardsPlayedThisTurn: number;
   focusSashUsed: boolean;
-  phase: 'player_turn' | 'enemy_turn' | 'victory' | 'defeat';
+  sitrusUsed: boolean;
+  phase: 'player_turn' | 'victory' | 'defeat';
   log: CombatLogEntry[];
   popups: FloatingPopup[];
   isBossFight: boolean;
+  isEliteFight: boolean;
   nodeType: MapNodeType;
+  // Trainer 3-Pokémon relay battle fields
+  trainerId?: string;
+  trainerName?: string;
+  trainerTitle?: string;
+  relayQueue: string[];
+  relayTotal: number;
+  relayDefeated: number;
+  relayBanner?: string | null;
+  lastAnimKey: number;
+  playerAnim: 'idle' | 'attack' | 'hit';
+  hitEnemyUids: string[];
 }
 
 export interface RewardState {
@@ -181,8 +237,39 @@ export interface RewardState {
   goldClaimed: boolean;
   cardClaimed: boolean;
   itemClaimed: boolean;
+  fullHealApplied?: boolean;
   pendingEvolutionToStage?: number;
   evolutionCardChoices?: CardDefinition[];
+  advanceToAct?: number;
+  unlockRedChallenge?: boolean;
+}
+
+export interface TreasureState {
+  gold: number;
+  itemChoices: HeldItemDefinition[];
+  claimed: boolean;
+}
+
+export interface EventChoice {
+  id: string;
+  label: string;
+  detail: string;
+  requiresGold?: number;
+  requiresRemovableDeck?: boolean;
+}
+
+export interface EventDefinition {
+  id: string;
+  title: string;
+  icon: string;
+  description: string;
+  choices: EventChoice[];
+}
+
+export interface ActiveEventState {
+  defId: string;
+  resolvedText: string | null;
+  pickingCardMode?: 'upgrade' | 'remove' | 'transform' | null;
 }
 
 export interface ShopState {
@@ -190,6 +277,14 @@ export interface ShopState {
   items: { def: HeldItemDefinition; price: number; sold: boolean }[];
   removePrice: number;
   removedCard: boolean;
+}
+
+export interface MetaProgress {
+  maxUnlockedAscension: number; // 0..5
+  clearedAscensions: number[];
+  redDefeated: boolean;
+  totalRuns: number;
+  totalWins: number;
 }
 
 export type GameScreen =
@@ -200,26 +295,37 @@ export type GameScreen =
   | 'evolution'
   | 'center'
   | 'shop'
+  | 'treasure'
+  | 'event'
+  | 'red_invite'
   | 'victory'
   | 'defeat';
 
 export interface RunState {
   screen: GameScreen;
+  ascension: number; // 0..5
+  act: number; // 1..4
   pokemonLineId: string;
-  stageIndex: number;
+  stageIndex: number; // 0..3 (Charmander -> Charmeleon -> Charizard -> Mega Charizard X)
   hp: number;
   maxHp: number;
   gold: number;
   deck: CardInstance[];
-  items: string[]; // HeldItemDefinition IDs
+  items: string[];
   map: MapNode[];
-  currentFloor: number; // 0 before starting floor 1
+  currentFloor: number; // floor inside current act (0 before starting)
+  totalFloorsCleared: number;
   currentNodeId: string | null;
   combat: CombatState | null;
   reward: RewardState | null;
   shop: ShopState | null;
+  treasure: TreasureState | null;
+  activeEvent: ActiveEventState | null;
+  seenEventIds: string[];
+  defeatedRed: boolean;
   stats: {
     enemiesDefeated: number;
+    elitesDefeated: number;
     cardsPlayed: number;
     turnsTaken: number;
   };

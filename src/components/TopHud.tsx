@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Coins, Flame, Heart, Layers, RotateCcw } from 'lucide-react';
+import { Coins, Flame, Heart, Layers, RotateCcw, ShieldAlert } from 'lucide-react';
+import { getAscensionInfo } from '../data/ascension';
 import { getHeldItem } from '../data/items';
-import { getPokemonSpriteUrl, getPokemonStage } from '../data/pokemon';
+import { getLocalSpriteUrl, getPokemonStage } from '../data/pokemon';
 import { isBlazeActive } from '../engine/combatEngine';
 import { RunState } from '../types/game';
 
@@ -14,6 +15,7 @@ interface TopHudProps {
 export const TopHud: React.FC<TopHudProps> = ({ run, onOpenDeck, onRestart }) => {
   const stage = getPokemonStage(run.pokemonLineId, run.stageIndex);
   const blazeOn = isBlazeActive(run);
+  const ascInfo = getAscensionInfo(run.ascension);
   const [inspectInfo, setInspectInfo] = useState<{ title: string; body: string } | null>(null);
 
   return (
@@ -22,12 +24,12 @@ export const TopHud: React.FC<TopHudProps> = ({ run, onOpenDeck, onRestart }) =>
         <div className="hud-group">
           <div className="hud-pokemon">
             <div className="hud-avatar">
-              <img src={getPokemonSpriteUrl(stage.dexId)} alt={stage.name} />
+              <img src={getLocalSpriteUrl(stage.dexId)} alt={stage.name} className="pixel-art" />
             </div>
             <div>
               <div style={{ fontWeight: 800, fontSize: 13 }}>{stage.name}</div>
               <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                F{run.currentFloor}/12
+                Act {run.act} · F{run.currentFloor}
               </div>
             </div>
           </div>
@@ -57,10 +59,27 @@ export const TopHud: React.FC<TopHudProps> = ({ run, onOpenDeck, onRestart }) =>
             </span>
           </button>
 
-          <div className="hud-stat gold" title="金币（可在友好商店买牌、买道具或删牌）">
+          <div className="hud-stat gold" title="金币">
             <Coins size={13} />
             <span>{run.gold}</span>
           </div>
+
+          {run.ascension > 0 && (
+            <button
+              type="button"
+              className="hud-stat hud-stat-btn"
+              style={{ borderColor: 'rgba(168, 85, 247, 0.5)', color: '#d8b4fe' }}
+              onClick={() =>
+                setInspectInfo({
+                  title: `⚔️ 当前难度：${ascInfo.name}`,
+                  body: ascInfo.summary,
+                })
+              }
+            >
+              <ShieldAlert size={13} />
+              <span>Lv.{run.ascension}</span>
+            </button>
+          )}
         </div>
 
         <div className="hud-group hud-actions">
@@ -98,8 +117,8 @@ export const TopHud: React.FC<TopHudProps> = ({ run, onOpenDeck, onRestart }) =>
             type="button"
             className="btn btn-compact"
             onClick={onRestart}
-            title="返回标题 / 重新开始"
-            aria-label="重新开始"
+            title="返回标题界面"
+            aria-label="返回标题界面"
           >
             <RotateCcw size={14} />
           </button>

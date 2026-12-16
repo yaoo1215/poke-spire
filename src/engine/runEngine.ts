@@ -1,5 +1,7 @@
+import { getAscensionInfo } from '../data/ascension';
 import { getCardsByPools } from '../data/cards';
-import { getEnemyDef } from '../data/enemies';
+import { getEnemyDef, TRAINER_ENCOUNTERS } from '../data/enemies';
+import { RANDOM_EVENTS } from '../data/events';
 import { getAvailableItems } from '../data/items';
 import { getPokemonLine, getPokemonStage } from '../data/pokemon';
 import {
@@ -8,9 +10,10 @@ import {
   RewardState,
   RunState,
   ShopState,
+  TreasureState,
 } from '../types/game';
 import { startCombat } from './combatEngine';
-import { generateTowerMap } from './mapGenerator';
+import { generateActMap } from './mapGenerator';
 import { nextUid, pickRandomDistinct, randomInt } from './utils';
 
 export function createCardInstance(defId: string, upgraded = false): CardInstance {
@@ -21,27 +24,37 @@ export function createCardInstance(defId: string, upgraded = false): CardInstanc
   };
 }
 
-export function createNewRun(pokemonLineId = 'charmander'): RunState {
+export function createNewRun(pokemonLineId = 'charmander', ascension = 0): RunState {
   const line = getPokemonLine(pokemonLineId);
   const stage0 = line.stages[0];
+  const asc = getAscensionInfo(ascension);
+  const startMaxHp = Math.max(40, stage0.hpGain - asc.playerMaxHpPenalty);
 
   return {
     screen: 'map',
+    ascension,
+    act: 1,
     pokemonLineId,
     stageIndex: 0,
-    hp: stage0.hpGain,
-    maxHp: stage0.hpGain,
-    gold: 60,
+    hp: startMaxHp,
+    maxHp: startMaxHp,
+    gold: 65,
     deck: line.starterDeckDefIds.map((defId) => createCardInstance(defId)),
     items: [],
-    map: generateTowerMap(),
+    map: generateActMap(1, ascension),
     currentFloor: 0,
+    totalFloorsCleared: 0,
     currentNodeId: null,
     combat: null,
     reward: null,
     shop: null,
+    treasure: null,
+    activeEvent: null,
+    seenEventIds: [],
+    defeatedRed: false,
     stats: {
       enemiesDefeated: 0,
+      elitesDefeated: 0,
       cardsPlayed: 0,
       turnsTaken: 1,
     },
@@ -54,18 +67,31 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
   const candidateCards = getCardsByPools(allPools, true);
 
   let gold = 0;
-  for (const enemy of combat.enemies) {
-    const def = getEnemyDef(enemy.defId);
-    gold += randomInt(def.goldMin, def.goldMax);
+  if (combat.trainerId && TRAINER_ENCOUNTERS[combat.trainerId]) {
+    gold = TRAINER_ENCOUNTERS[combat.trainerId].goldReward;
+  } else {
+    for (const enemy of combat.enemies) {
+      const def = getEnemyDef(enemy.defId);
+      gold += randomInt(def.goldMin, def.goldMax);
+    }
   }
   if (run.items.includes('amulet_coin')) {
     gold = Math.round(gold * 1.4);
   }
 
-  const cardChoices = pickRandomDistinct(candidateCards, 3);
+  // Elites and Bosses have better chance of uncommon/rare cards
+  const weightedPool =
+    combat.isBossFight || combat.isEliteFight
+      ? candidateCards.filter((c) => c.rarity !== 'common')
+      : candidateCards;
+  const cardChoices = pickRandomDistinct(
+    weightedPool.length >= 3 ? weightedPool : candidateCards,
+    3
+  );
 
+  // Elites AND Bosses always drop a Held Item!
   let itemReward = undefined;
-  if (combat.isBossFight) {
+  if (combat.isBossFight || combat.isEliteFight) {
     const available = getAvailableItems(run.items);
     if (available.length > 0) {
       itemReward = pickRandomDistinct(available, 1)[0];
@@ -74,18 +100,49 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
 
   let pendingEvolutionToStage: number | undefined;
   let evolutionCardChoices = undefined;
+  let advanceToAct: number | undefined;
+  let fullHealApplied = false;
+  let unlockRedChallenge = false;
 
-  if (combat.nodeType === 'boss_evo1' && run.stageIndex < 1) {
-    pendingEvolutionToStage = 1;
-    const sigCards = getCardsByPools([line.signatureCardPool], true);
-    const rareOrSig = sigCards.length >= 3 ? sigCards : candidateCards;
-    evolutionCardChoices = pickRandomDistinct(rareOrSig, 3);
-  } else if (combat.nodeType === 'boss_evo2' && run.stageIndex < 2) {
-    pendingEvolutionToStage = 2;
-    const highCards = candidateCards.filter(
-      (c) => c.rarity === 'rare' || c.pool === line.signatureCardPool
-    );
-    evolutionCardChoices = pickRandomDistinct(highCards, 3);
+  // 打前三位天王：每次打完回满状态 + 进化 + 推进到下一区域
+  if (combat.nodeType === 'boss_lorelei') {
+    fullHealApplied = true;
+    advanceToAct = 2;
+    if (run.stageIndex < 1) {
+      pendingEvolutionToStage = 1;
+      evolutionCardChoices = pickRandomDistinct(
+        candidateCards.filter((c) => c.rarity !== 'common'),
+        3
+      );
+    }
+  } else if (combat.nodeType === 'boss_bruno') {
+    fullHealApplied = true;
+    advanceToAct = 3;
+    if (run.stageIndex < 2) {
+      pendingEvolutionToStage = 2;
+      evolutionCardChoices = pickRandomDistinct(
+        candidateCards.filter((c) => c.rarity === 'rare' || c.pool === line.signatureCardPool),
+        3
+      );
+    }
+  } else if (combat.nodeType === 'boss_agatha') {
+    fullHealApplied = true;
+    advanceToAct = 4;
+    if (run.stageIndex < 3) {
+      pendingEvolutionToStage = 3; // Mega 喷火龙 X 觉醒!
+      evolutionCardChoices = pickRandomDistinct(
+        candidateCards.filter((c) => c.rarity === 'rare'),
+        3
+      );
+    }
+  } else if (combat.nodeType === 'boss_lance') {
+    fullHealApplied = true;
+  } else if (combat.nodeType === 'boss_champion') {
+    fullHealApplied = true;
+    const asc = getAscensionInfo(run.ascension);
+    if (asc.unlocksRed) {
+      unlockRedChallenge = true;
+    }
   }
 
   return {
@@ -95,13 +152,27 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
     goldClaimed: false,
     cardClaimed: false,
     itemClaimed: !itemReward,
+    fullHealApplied,
     pendingEvolutionToStage,
     evolutionCardChoices,
+    advanceToAct,
+    unlockRedChallenge,
+  };
+}
+
+export function generateTreasure(run: RunState): TreasureState {
+  const available = getAvailableItems(run.items);
+  const itemChoices = pickRandomDistinct(available, 2);
+  return {
+    gold: randomInt(32, 48),
+    itemChoices,
+    claimed: false,
   };
 }
 
 export function generateShop(run: RunState): ShopState {
   const line = getPokemonLine(run.pokemonLineId);
+  const asc = getAscensionInfo(run.ascension);
   const poolCards = getCardsByPools([...line.sharedCardPools, line.signatureCardPool], true);
   const pickedCards = pickRandomDistinct(poolCards, 4);
 
@@ -118,15 +189,15 @@ export function generateShop(run: RunState): ShopState {
   return {
     cards: pickedCards.map((def) => ({
       def,
-      price: priceByRarity[def.rarity] + randomInt(-4, 6),
+      price: Math.round((priceByRarity[def.rarity] + randomInt(-4, 6)) * asc.shopPriceMult),
       sold: false,
     })),
     items: pickedItems.map((def) => ({
       def,
-      price: def.price,
+      price: Math.round(def.price * asc.shopPriceMult),
       sold: false,
     })),
-    removePrice: 55,
+    removePrice: Math.round(55 * asc.shopPriceMult),
     removedCard: false,
   };
 }
@@ -135,33 +206,43 @@ export function enterMapNode(run: RunState, nodeId: string): RunState {
   const node = run.map.find((n) => n.id === nodeId);
   if (!node) return run;
 
-  const updatedMap = run.map.map((n) =>
-    n.id === nodeId ? { ...n, visited: true } : n
-  );
+  const updatedMap = run.map.map((n) => (n.id === nodeId ? { ...n, visited: true } : n));
 
   const base: RunState = {
     ...run,
     map: updatedMap,
     currentFloor: node.floor,
+    totalFloorsCleared: run.totalFloorsCleared + 1,
     currentNodeId: node.id,
     reward: null,
     shop: null,
+    treasure: null,
+    activeEvent: null,
   };
 
   if (node.type === 'center') {
-    return {
-      ...base,
-      screen: 'center',
-      combat: null,
-    };
+    return { ...base, screen: 'center', combat: null };
   }
-
   if (node.type === 'shop') {
+    return { ...base, screen: 'shop', combat: null, shop: generateShop(base) };
+  }
+  if (node.type === 'treasure') {
+    return { ...base, screen: 'treasure', combat: null, treasure: generateTreasure(base) };
+  }
+  if (node.type === 'event') {
+    const allIds = Object.keys(RANDOM_EVENTS);
+    const unseen = allIds.filter((id) => !run.seenEventIds.includes(id));
+    const [pickedId] = pickRandomDistinct(unseen.length > 0 ? unseen : allIds, 1);
     return {
       ...base,
-      screen: 'shop',
+      screen: 'event',
       combat: null,
-      shop: generateShop(base),
+      seenEventIds: [...run.seenEventIds, pickedId],
+      activeEvent: {
+        defId: pickedId,
+        resolvedText: null,
+        pickingCardMode: null,
+      },
     };
   }
 
@@ -172,29 +253,268 @@ export function enterMapNode(run: RunState, nodeId: string): RunState {
   };
 }
 
+export function transitionToNextAct(run: RunState, nextAct: number): RunState {
+  return {
+    ...run,
+    act: nextAct,
+    map: generateActMap(nextAct, run.ascension),
+    currentFloor: 0,
+    currentNodeId: null,
+    screen: 'map',
+    combat: null,
+    reward: null,
+  };
+}
+
 export function applyEvolution(run: RunState, chosenCardDefId?: string): RunState {
   const targetStage = run.reward?.pendingEvolutionToStage;
+  const nextAct = run.reward?.advanceToAct;
+
   if (targetStage === undefined) {
-    return { ...run, screen: 'map', reward: null, combat: null };
+    return nextAct
+      ? transitionToNextAct(run, nextAct)
+      : { ...run, screen: 'map', reward: null, combat: null };
   }
 
   const nextStage = getPokemonStage(run.pokemonLineId, targetStage);
   const newMaxHp = run.maxHp + nextStage.hpGain;
-  const healAmount = nextStage.hpGain + 10;
-  const newHp = Math.min(newMaxHp, run.hp + healAmount);
 
   const nextDeck = chosenCardDefId
     ? [...run.deck, createCardInstance(chosenCardDefId)]
     : run.deck;
 
-  return {
+  const evolved: RunState = {
     ...run,
     stageIndex: targetStage,
     maxHp: newMaxHp,
-    hp: newHp,
+    // 打完前三个天王进化时满血整装出发！
+    hp: newMaxHp,
     deck: nextDeck,
     reward: null,
     combat: null,
-    screen: 'map',
+  };
+
+  return nextAct ? transitionToNextAct(evolved, nextAct) : { ...evolved, screen: 'map' };
+}
+
+export function startSecretRedBattle(run: RunState): RunState {
+  return {
+    ...run,
+    hp: run.maxHp,
+    screen: 'combat',
+    reward: null,
+    combat: startCombat({ ...run, hp: run.maxHp }, 4, 'boss_red'),
+  };
+}
+
+export function resolveEventChoice(
+  run: RunState,
+  choiceId: string
+): RunState {
+  const active = run.activeEvent;
+  if (!active || active.resolvedText) return run;
+
+  const line = getPokemonLine(run.pokemonLineId);
+  const poolCards = getCardsByPools([...line.sharedCardPools, line.signatureCardPool], true);
+  const rareCards = poolCards.filter((c) => c.rarity === 'rare');
+  const fireCards = poolCards.filter((c) => c.element === 'fire');
+  const availItems = getAvailableItems(run.items);
+
+  const finish = (next: RunState, text: string): RunState => ({
+    ...next,
+    activeEvent: { ...active, resolvedText: text, pickingCardMode: null },
+  });
+
+  if (choiceId === 'leave') {
+    if (active.defId === 'move_tutor') {
+      const healed = Math.min(8, run.maxHp - run.hp);
+      return finish({ ...run, hp: run.hp + healed }, `你礼貌告别了武道家，顺便休整回复了 ${healed} 点生命。`);
+    }
+    return finish(run, '你保持警惕，安然离开了这里。');
+  }
+
+  switch (`${active.defId}:${choiceId}`) {
+    case 'team_rocket_deal:buy_relic': {
+      if (run.gold < 45) return run;
+      const [item] = pickRandomDistinct(availItems, 1);
+      if (!item) return finish(run, '黑市老板摊手表示你已经收齐了所有携带道具！');
+      return finish(
+        { ...run, gold: run.gold - 45, items: [...run.items, item.id] },
+        `交易成交！你花费 45 金币获得了携带道具「${item.icon} ${item.name}」（${item.description}）。`
+      );
+    }
+    case 'team_rocket_deal:rob_gold': {
+      const nextHp = Math.max(1, run.hp - 12);
+      return finish(
+        { ...run, hp: nextHp, gold: run.gold + 90 },
+        '你一口烈焰吓跑了火箭队手下！虽受了 12 点轻伤，但抢走了 90 金币！'
+      );
+    }
+    case 'move_tutor:hard_train': {
+      const nextHp = Math.max(1, run.hp - 8);
+      const unupgraded = run.deck.filter((c) => !c.upgraded);
+      const picked = pickRandomDistinct(unupgraded, 2);
+      const pickedUids = new Set(picked.map((c) => c.uid));
+      const nextDeck = run.deck.map((c) =>
+        pickedUids.has(c.uid) ? { ...c, upgraded: true } : c
+      );
+      return finish(
+        { ...run, hp: nextHp, deck: nextDeck },
+        `经过残酷的魔鬼特训，你失去了 8 点生命，但成功将 ${picked.length} 张牌升级为「+」！`
+      );
+    }
+    case 'move_tutor:pick_upgrade': {
+      if (!run.deck.some((c) => !c.upgraded)) {
+        return finish(run, '你的全部卡牌都已满级，武道家赞许地点了点头！');
+      }
+      return {
+        ...run,
+        activeEvent: { ...active, pickingCardMode: 'upgrade' },
+      };
+    }
+    case 'snorlax_road:feed_snorlax': {
+      if (run.gold < 35) return run;
+      const newMax = run.maxHp + 10;
+      const newHp = Math.min(newMax, run.hp + 12);
+      return finish(
+        { ...run, gold: run.gold - 35, maxHp: newMax, hp: newHp },
+        '卡比兽心满意足地让开了道路，分给你珍贵的滋补树果：最大生命 +10，并回复了 12 点生命！'
+      );
+    }
+    case 'snorlax_road:loot_bag': {
+      const nextHp = Math.max(1, run.hp - 11);
+      const [item] = pickRandomDistinct(availItems, 1);
+      if (!item) return finish({ ...run, hp: nextHp, gold: run.gold + 50 }, '你摸走了 50 金币，但被卡比兽翻身压伤失去了 11 点生命！');
+      return finish(
+        { ...run, hp: nextHp, items: [...run.items, item.id] },
+        `你拿到了携带道具「${item.icon} ${item.name}」，但被翻身的卡比兽砸掉 11 点生命！`
+      );
+    }
+    case 'snorlax_road:nap_together': {
+      const heal = Math.round(run.maxHp * 0.25);
+      return finish(
+        { ...run, hp: Math.min(run.maxHp, run.hp + heal) },
+        `靠在软绵绵的卡比兽身旁睡了一觉，回复了 ${heal} 点生命！`
+      );
+    }
+    case 'wandering_deleter:free_remove': {
+      if (run.deck.length <= 5) return finish(run, '你的牌组已经足够精简，老爷爷摇了摇头。');
+      return { ...run, activeEvent: { ...active, pickingCardMode: 'remove' } };
+    }
+    case 'wandering_deleter:transform_card': {
+      if (run.gold < 30 || run.deck.length <= 5) return run;
+      return { ...run, activeEvent: { ...active, pickingCardMode: 'transform' } };
+    }
+    case 'berry_grove:eat_berries': {
+      const heal = Math.round(run.maxHp * 0.32);
+      return finish(
+        { ...run, hp: Math.min(run.maxHp, run.hp + heal) },
+        `甜美的树果让你恢复了 ${heal} 点生命！`
+      );
+    }
+    case 'berry_grove:grab_tm': {
+      const nextHp = Math.max(1, run.hp - 7);
+      const [rare] = pickRandomDistinct(rareCards.length > 0 ? rareCards : poolCards, 1);
+      return finish(
+        { ...run, hp: nextHp, deck: [...run.deck, createCardInstance(rare.id, true)] },
+        `被荆棘划伤失去 7 点生命，但你抓到了已强化的稀有技能牌「${rare.name}+」！`
+      );
+    }
+    case 'fossil_cave:dig_relic': {
+      const newMax = Math.max(35, run.maxHp - 5);
+      const newHp = Math.min(run.hp, newMax);
+      const [item] = pickRandomDistinct(availItems, 1);
+      if (!item) return finish({ ...run, maxHp: newMax, hp: newHp, gold: run.gold + 70 }, '只挖出了一块古代金矿，获得 70 金币。');
+      return finish(
+        { ...run, maxHp: newMax, hp: newHp, items: [...run.items, item.id] },
+        `耗费元气（最大生命 -5），挖出了珍贵的携带道具「${item.icon} ${item.name}」！`
+      );
+    }
+    case 'fossil_cave:take_nuggets': {
+      return finish({ ...run, gold: run.gold + 60 }, '你轻松收走了散落的金珠，获得 60 金币！');
+    }
+    case 'flame_shrine:blood_oath': {
+      const nextHp = Math.max(1, run.hp - 12);
+      const upgradedDeck = run.deck.map((c) =>
+        c.defId === 'scratch' ? { ...c, upgraded: true } : c
+      );
+      const [rare] = pickRandomDistinct(rareCards.length > 0 ? rareCards : poolCards, 1);
+      return finish(
+        { ...run, hp: nextHp, deck: [...upgradedDeck, createCardInstance(rare.id)] },
+        `古火回应了你的血誓（生命 -12）：牌组中所有「抓」已强化为「抓+」，并获赠稀有牌「${rare.name}」！`
+      );
+    }
+    case 'flame_shrine:warm_rest': {
+      const healed = Math.min(18, run.maxHp - run.hp);
+      return finish({ ...run, hp: run.hp + healed }, `温暖的火光治愈了你的伤势，回复了 ${healed} 点生命。`);
+    }
+    case 'injured_growlithe:share_vitality': {
+      const nextHp = Math.max(1, run.hp - 10);
+      const newMax = run.maxHp + 8;
+      const [cardDef] = pickRandomDistinct(fireCards, 1);
+      return finish(
+        {
+          ...run,
+          hp: nextHp,
+          maxHp: newMax,
+          deck: [...run.deck, createCardInstance(cardDef.id, true)],
+        },
+        `卡蒂狗振作了起来！你的最大生命 +8，并领悟了已升级的「${cardDef.name}+」！`
+      );
+    }
+    case 'injured_growlithe:give_potion': {
+      if (run.gold < 35) return run;
+      const [item] = pickRandomDistinct(availItems, 1);
+      if (!item) return finish({ ...run, gold: run.gold - 35, hp: run.maxHp }, '卡蒂狗开心极了，带你找到温泉回满了生命！');
+      return finish(
+        { ...run, gold: run.gold - 35, items: [...run.items, item.id] },
+        `花费 35 金币买药救治了它，卡蒂狗衔来「${item.icon} ${item.name}」报答你！`
+      );
+    }
+    default:
+      return finish(run, '你离开了这里。');
+  }
+}
+
+export function resolveEventCardPick(run: RunState, cardUid: string): RunState {
+  const active = run.activeEvent;
+  if (!active || !active.pickingCardMode) return run;
+
+  const line = getPokemonLine(run.pokemonLineId);
+  const rarePool = getCardsByPools([...line.sharedCardPools, line.signatureCardPool], true).filter(
+    (c) => c.rarity === 'rare' || c.rarity === 'uncommon'
+  );
+
+  if (active.pickingCardMode === 'upgrade') {
+    const nextDeck = run.deck.map((c) => (c.uid === cardUid ? { ...c, upgraded: true } : c));
+    return {
+      ...run,
+      deck: nextDeck,
+      activeEvent: { ...active, pickingCardMode: null, resolvedText: '指点完成！选中的技能牌已升级为「+」。' },
+    };
+  }
+
+  if (active.pickingCardMode === 'remove') {
+    return {
+      ...run,
+      deck: run.deck.filter((c) => c.uid !== cardUid),
+      activeEvent: { ...active, pickingCardMode: null, resolvedText: '老爷爷帮你彻底忘却了那张旧招式，牌组更精炼了！' },
+    };
+  }
+
+  // transform
+  const [replacement] = pickRandomDistinct(rarePool, 1);
+  const nextDeck = run.deck.map((c) =>
+    c.uid === cardUid ? createCardInstance(replacement.id, false) : c
+  );
+  return {
+    ...run,
+    gold: Math.max(0, run.gold - 30),
+    deck: nextDeck,
+    activeEvent: {
+      ...active,
+      pickingCardMode: null,
+      resolvedText: `重塑成功！旧招式蜕变成了高阶技能牌「${replacement.name}」！`,
+    },
   };
 }

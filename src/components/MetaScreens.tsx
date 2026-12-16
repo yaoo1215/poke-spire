@@ -1,89 +1,156 @@
 import React, { useState } from 'react';
-import { ArrowRight, Coins, Flame, HeartPulse, Sparkles, Trash2, Trophy } from 'lucide-react';
+import {
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Coins,
+  Crown,
+  Flame,
+  Gift,
+  HeartPulse,
+  Lock,
+  Sparkles,
+  Swords,
+  Trash2,
+  Trophy,
+} from 'lucide-react';
+import { getAscensionInfo, MAX_ASCENSION } from '../data/ascension';
+import { getEventDef } from '../data/events';
 import { getHeldItem } from '../data/items';
-import { getPokemonLine, getPokemonStage } from '../data/pokemon';
+import { getPokemonStage } from '../data/pokemon';
 import { createCardInstance } from '../engine/runEngine';
-import { CardInstance, RunState } from '../types/game';
+import { CardInstance, MetaProgress, RunState } from '../types/game';
 import { CardView } from './CardView';
 import { DeckModal } from './DeckModal';
 import { PokemonSprite } from './PokemonSprite';
 
-/* ==================== Title Screen ==================== */
+/* ==================== Redesigned Minimal Indie Title Screen ==================== */
 interface TitleScreenProps {
+  selectedAscension: number;
+  meta: MetaProgress;
+  hasSavedRun: boolean;
+  savedRunSummary?: string;
+  onChangeAscension: (level: number) => void;
   onStart: () => void;
-  hasSavedRun?: boolean;
-  savedFloor?: number;
-  onResume?: () => void;
+  onResume: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
+  selectedAscension,
+  meta,
+  hasSavedRun,
+  savedRunSummary,
+  onChangeAscension,
   onStart,
-  hasSavedRun = false,
-  savedFloor = 0,
   onResume,
 }) => {
-  const line = getPokemonLine('charmander');
+  const ascInfo = getAscensionInfo(selectedAscension);
+  const canIncrease = selectedAscension < MAX_ASCENSION;
+  const isLocked = selectedAscension > meta.maxUnlockedAscension;
 
   return (
-    <main className="title-screen">
-      <div className="title-card">
-        <div className="title-badge">
-          <Flame size={14} />
-          POKÉSPIRE · V0.1 极简试玩版
-        </div>
-        <h1 className="title-heading">宝可梦尖塔</h1>
-        <p className="title-sub">
-          参考《杀戮尖塔》核心牌组构筑，融合宝可梦进化与携带道具。无复杂属性克制表，属性即流派——从只有「抓」与「格挡」的小火龙出发，一路打穿 12 层野生试炼！
-        </p>
+    <main className="title-screen title-atmospheric">
+      <div className="ember-field" aria-hidden="true">
+        <span className="ember-dot e1" />
+        <span className="ember-dot e2" />
+        <span className="ember-dot e3" />
+        <span className="ember-dot e4" />
+        <span className="ember-dot e5" />
+        <span className="ember-dot e6" />
+      </div>
 
-        <div className="evo-showcase">
-          {line.stages.map((st, idx) => (
-            <React.Fragment key={st.dexId}>
-              <div className={`evo-mini-box ${idx === 2 ? 'featured' : ''}`}>
-                <PokemonSprite dexId={st.dexId} name={st.name} size={76} />
-                <div className="evo-mini-name">{st.name}</div>
-                <div className="evo-mini-sub">{st.abilityName}</div>
-              </div>
-              {idx < line.stages.length - 1 && (
-                <ArrowRight size={18} color="#fb923c" className="evo-arrow" />
-              )}
-            </React.Fragment>
-          ))}
+      <div className="title-hero-shell">
+        <div className="title-stage-pedestal">
+          <div className="pedestal-glow" />
+          <div className="hero-trio">
+            <div className="hero-side left">
+              <PokemonSprite dexId={4} name="小火龙" size={88} />
+            </div>
+            <div className="hero-center">
+              <PokemonSprite
+                dexId={meta.redDefeated ? 10034 : 6}
+                name={meta.redDefeated ? 'Mega 喷火龙 X' : '喷火龙'}
+                size={156}
+              />
+            </div>
+            <div className="hero-side right">
+              <PokemonSprite dexId={5} name="火恐龙" size={96} />
+            </div>
+          </div>
         </div>
 
-        <div className="feature-pills">
-          <div className="feature-pill">
-            <strong>🃏 极简开局 · 爽快构筑</strong>
-            <span>初始仅 5 张「抓」+ 5 张「格挡」，逐步抓入火系共通牌与小火龙专属技。</span>
+        <div className="title-emblem">
+          <div className="title-kicker">KANTO LEAGUE DECKBUILDER</div>
+          <h1 className="title-heading-clean">宝可梦尖塔</h1>
+          <div className="title-meta-row">
+            {meta.redDefeated && (
+              <span className="meta-crown-pill">
+                <Crown size={13} /> 白银山传奇征服者
+              </span>
+            )}
+            {meta.totalWins > 0 && (
+              <span className="meta-stat-pill">
+                通关 {meta.totalWins} 次 · 已解锁 Lv.{meta.maxUnlockedAscension}
+              </span>
+            )}
           </div>
-          <div className="feature-pill">
-            <strong>🔥 属性即流派 · 可扩展牌库</strong>
-            <span>底层拆分为同属性共通牌池 + 精灵专属技，专注灼烧引爆与龙舞猛攻。</span>
+        </div>
+
+        {/* Clean Ascension Selector */}
+        <div className="ascension-selector">
+          <button
+            type="button"
+            className="asc-arrow-btn"
+            disabled={selectedAscension <= 0}
+            onClick={() => onChangeAscension(selectedAscension - 1)}
+            aria-label="降低难度"
+          >
+            <ChevronLeft size={18} />
+          </button>
+
+          <div className="asc-center-info">
+            <div className="asc-title">
+              {isLocked && <Lock size={14} />}
+              <span>{ascInfo.name}</span>
+            </div>
+            <div className="asc-desc">
+              {isLocked
+                ? `通关 Lv.${selectedAscension - 1} 冠军青绿后解锁`
+                : ascInfo.summary}
+            </div>
           </div>
-          <div className="feature-pill">
-            <strong>🎒 经典道具 + 里程碑进化</strong>
-            <span>第 4 / 8 层首领战后触发三段进化，搭配木炭、生命宝珠、气势披带等道具。</span>
-          </div>
+
+          <button
+            type="button"
+            className="asc-arrow-btn"
+            disabled={!canIncrease}
+            onClick={() => onChangeAscension(selectedAscension + 1)}
+            aria-label="提高难度"
+          >
+            <ChevronRight size={18} />
+          </button>
         </div>
 
         <div className="title-actions">
-          {hasSavedRun && onResume && (
+          {hasSavedRun && (
             <button
               type="button"
               className="btn btn-gold"
               style={{ padding: '13px 26px', fontSize: 16 }}
               onClick={onResume}
             >
-              继续上次进度（第 {savedFloor} 层）
+              继续冒险 {savedRunSummary ? `(${savedRunSummary})` : ''}
             </button>
           )}
           <button
             type="button"
             className="btn btn-primary"
-            style={{ padding: '13px 32px', fontSize: 16 }}
+            style={{ padding: '13px 36px', fontSize: 16 }}
+            disabled={isLocked}
             onClick={onStart}
           >
-            {hasSavedRun ? '开始新冒险' : '带着小火龙出发'} <ArrowRight size={18} />
+            {isLocked ? '难度未解锁' : hasSavedRun ? '新的挑战' : '开始挑战'}{' '}
+            {!isLocked && <ArrowRight size={18} />}
           </button>
         </div>
       </div>
@@ -111,22 +178,25 @@ export const RewardScreen: React.FC<RewardScreenProps> = ({
 }) => {
   const reward = run.reward!;
   const willEvolve = reward.pendingEvolutionToStage !== undefined;
-  const isFinalClear = run.combat?.nodeType === 'final_boss';
+  const isFinalChampion = run.combat?.nodeType === 'boss_champion';
+  const isSecretRed = run.combat?.nodeType === 'boss_red';
 
   return (
     <main className="panel-screen">
       <div className="surface-box" style={{ textAlign: 'center' }}>
         <h2 style={{ margin: '0 0 6px' }}>战斗胜利！领取战利品</h2>
-        <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>
-          精简牌组也是构筑高手的关键，如果不合流派可以随时跳过选牌。
-        </p>
+        {reward.fullHealApplied && (
+          <div className="full-heal-banner">
+            ✨ 击败天王级强敌！宝可梦生命与全部异常状态已完全恢复！
+          </div>
+        )}
 
         <div
           style={{
             display: 'flex',
             justifyContent: 'center',
             gap: 12,
-            marginTop: 18,
+            marginTop: 14,
             flexWrap: 'wrap',
           }}
         >
@@ -163,45 +233,47 @@ export const RewardScreen: React.FC<RewardScreenProps> = ({
         )}
       </div>
 
-      <div className="surface-box">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: 14,
-            flexWrap: 'wrap',
-            gap: 8,
-          }}
-        >
-          <h3 style={{ margin: 0 }}>
-            {reward.cardClaimed ? '已完成本次选牌' : '选择 1 张技能牌加入牌组'}
-          </h3>
-          {!reward.cardClaimed && (
-            <button type="button" className="btn" onClick={onSkipCard}>
-              跳过选牌
-            </button>
+      {!isSecretRed && !isFinalChampion && (
+        <div className="surface-box">
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: 14,
+              flexWrap: 'wrap',
+              gap: 8,
+            }}
+          >
+            <h3 style={{ margin: 0 }}>
+              {reward.cardClaimed ? '已完成本次选牌' : '选择 1 张技能牌加入牌组'}
+            </h3>
+            {!reward.cardClaimed && (
+              <button type="button" className="btn" onClick={onSkipCard}>
+                跳过选牌
+              </button>
+            )}
+          </div>
+
+          {!reward.cardClaimed ? (
+            <div className="cards-grid">
+              {reward.cardChoices.map((def) => (
+                <CardView
+                  key={def.id}
+                  card={createCardInstance(def.id)}
+                  playable
+                  canAfford
+                  onClick={() => onPickCard(def.id)}
+                />
+              ))}
+            </div>
+          ) : (
+            <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '16px 0' }}>
+              已处理卡牌奖励，可以继续前进了。
+            </div>
           )}
         </div>
-
-        {!reward.cardClaimed ? (
-          <div className="cards-grid">
-            {reward.cardChoices.map((def) => (
-              <CardView
-                key={def.id}
-                card={createCardInstance(def.id)}
-                playable
-                canAfford
-                onClick={() => onPickCard(def.id)}
-              />
-            ))}
-          </div>
-        ) : (
-          <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '16px 0' }}>
-            已处理卡牌奖励，可以继续前进了。
-          </div>
-        )}
-      </div>
+      )}
 
       <div style={{ display: 'flex', justifyContent: 'center' }}>
         <button
@@ -210,9 +282,17 @@ export const RewardScreen: React.FC<RewardScreenProps> = ({
           style={{ padding: '13px 32px', fontSize: 16 }}
           onClick={onContinue}
         >
-          {isFinalClear ? (
+          {isSecretRed ? (
             <>
-              <Trophy size={18} /> 查看通关结算
+              <Crown size={18} /> 登顶白银山 · 传奇结算
+            </>
+          ) : isFinalChampion && reward.unlockRedChallenge ? (
+            <>
+              <Flame size={18} /> 感受到白银山的强烈视线...
+            </>
+          ) : isFinalChampion ? (
+            <>
+              <Trophy size={18} /> 进入殿堂结算
             </>
           ) : willEvolve ? (
             <>
@@ -220,11 +300,169 @@ export const RewardScreen: React.FC<RewardScreenProps> = ({
             </>
           ) : (
             <>
-              返回试炼地图 <ArrowRight size={17} />
+              继续前进 <ArrowRight size={17} />
             </>
           )}
         </button>
       </div>
+    </main>
+  );
+};
+
+/* ==================== Treasure Screen ==================== */
+interface TreasureScreenProps {
+  run: RunState;
+  onClaimTreasure: (itemId?: string) => void;
+}
+
+export const TreasureScreen: React.FC<TreasureScreenProps> = ({ run, onClaimTreasure }) => {
+  const treasure = run.treasure!;
+
+  return (
+    <main className="panel-screen">
+      <div
+        className="surface-box"
+        style={{
+          textAlign: 'center',
+          borderColor: 'rgba(250, 204, 21, 0.5)',
+          boxShadow: '0 0 30px rgba(250, 204, 21, 0.14)',
+        }}
+      >
+        <Gift size={42} color="#fbbf24" style={{ marginBottom: 8 }} />
+        <h2 style={{ margin: '0 0 6px' }}>神秘宝箱</h2>
+        <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 14 }}>
+          打开宝箱立刻获得 <strong style={{ color: '#facc15' }}>{treasure.gold} 金币</strong>
+          {treasure.itemChoices.length > 0 ? '，并从以下携带道具中任选 1 件装备！' : '！'}
+        </p>
+      </div>
+
+      {treasure.itemChoices.length > 0 ? (
+        <div className="center-choices">
+          {treasure.itemChoices.map((item) => (
+            <div key={item.id} className="center-choice-card">
+              <div style={{ fontSize: 38 }}>{item.icon}</div>
+              <h3 style={{ margin: 0 }}>{item.name}</h3>
+              <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>
+                {item.description}
+              </p>
+              <button
+                type="button"
+                className="btn btn-gold"
+                onClick={() => onClaimTreasure(item.id)}
+              >
+                拿走金币并装备
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div style={{ display: 'flex', justifyContent: 'center' }}>
+          <button
+            type="button"
+            className="btn btn-gold"
+            onClick={() => onClaimTreasure(undefined)}
+          >
+            领取 {treasure.gold} 金币并返回地图
+          </button>
+        </div>
+      )}
+    </main>
+  );
+};
+
+/* ==================== Random Event Screen ==================== */
+interface EventScreenProps {
+  run: RunState;
+  onChoose: (choiceId: string) => void;
+  onPickCard: (cardUid: string) => void;
+  onCancelPick: () => void;
+  onLeave: () => void;
+}
+
+export const EventScreen: React.FC<EventScreenProps> = ({
+  run,
+  onChoose,
+  onPickCard,
+  onCancelPick,
+  onLeave,
+}) => {
+  const active = run.activeEvent!;
+  const def = getEventDef(active.defId);
+
+  const modalCards =
+    active.pickingCardMode === 'upgrade'
+      ? run.deck.filter((c) => !c.upgraded)
+      : run.deck;
+
+  return (
+    <main className="panel-screen">
+      <div className="surface-box" style={{ textAlign: 'center' }}>
+        <div style={{ fontSize: 44, marginBottom: 6 }}>{def.icon}</div>
+        <h2 style={{ margin: '0 0 10px' }}>{def.title}</h2>
+        <p
+          style={{
+            margin: '0 auto',
+            maxWidth: 620,
+            color: '#cbd5e1',
+            fontSize: 14,
+            lineHeight: 1.7,
+          }}
+        >
+          {active.resolvedText ?? def.description}
+        </p>
+      </div>
+
+      {!active.resolvedText ? (
+        <div className="event-choice-list">
+          {def.choices.map((ch) => {
+            const lackGold = ch.requiresGold !== undefined && run.gold < ch.requiresGold;
+            const lackDeck = ch.requiresRemovableDeck && run.deck.length <= 5;
+            const disabled = lackGold || lackDeck;
+
+            return (
+              <button
+                key={ch.id}
+                type="button"
+                className="event-choice-btn"
+                disabled={disabled}
+                onClick={() => onChoose(ch.id)}
+              >
+                <div style={{ fontWeight: 800, fontSize: 15 }}>{ch.label}</div>
+                <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+                  {ch.detail}
+                  {lackGold ? '（金币不足）' : lackDeck ? '（牌组数量已达下限）' : ''}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div style={{ display: 'flex', justifyContent: 'center' }}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ padding: '12px 30px', fontSize: 15 }}
+            onClick={onLeave}
+          >
+            继续前进 <ArrowRight size={16} />
+          </button>
+        </div>
+      )}
+
+      {active.pickingCardMode && (
+        <DeckModal
+          title={
+            active.pickingCardMode === 'upgrade'
+              ? '选择 1 张牌升级为「+」'
+              : active.pickingCardMode === 'remove'
+                ? '选择 1 张牌永久忘却'
+                : '选择 1 张牌重塑为稀有牌'
+          }
+          cards={modalCards}
+          onSelectCard={(card) => onPickCard(card.uid)}
+          onClose={onCancelPick}
+        />
+      )}
     </main>
   );
 };
@@ -251,24 +489,24 @@ export const EvolutionScreen: React.FC<EvolutionScreenProps> = ({
         style={{
           textAlign: 'center',
           borderColor: 'rgba(255, 107, 53, 0.55)',
-          boxShadow: '0 0 36px rgba(255, 107, 53, 0.18)',
+          boxShadow: '0 0 36px rgba(255, 107, 53, 0.2)',
         }}
       >
         <div className="title-badge">
-          <Sparkles size={14} /> 进化时刻！
+          <Sparkles size={14} /> {targetStageIdx === 3 ? 'MEGA 觉醒进化！' : '进化时刻！'}
         </div>
-        <h2 style={{ margin: '0 0 6px', fontSize: 28 }}>
-          {fromStage.name} 正在进化为 {toStage.name}！
+        <h2 style={{ margin: '0 0 6px', fontSize: 26 }}>
+          {fromStage.name} 进化为 {toStage.name}！
         </h2>
 
         <div className="evo-hero">
           <div>
-            <PokemonSprite dexId={fromStage.dexId} name={fromStage.name} size={118} />
+            <PokemonSprite dexId={fromStage.dexId} name={fromStage.name} size={110} />
             <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{fromStage.name}</div>
           </div>
-          <ArrowRight size={32} color="#fb923c" />
+          <ArrowRight size={30} color="#fb923c" />
           <div>
-            <PokemonSprite dexId={toStage.dexId} name={toStage.name} size={156} />
+            <PokemonSprite dexId={toStage.dexId} name={toStage.name} size={148} />
             <div style={{ fontSize: 16, fontWeight: 800, color: '#fdba74' }}>{toStage.name}</div>
           </div>
         </div>
@@ -278,14 +516,14 @@ export const EvolutionScreen: React.FC<EvolutionScreenProps> = ({
             display: 'inline-flex',
             flexDirection: 'column',
             gap: 4,
-            padding: '12px 20px',
+            padding: '12px 18px',
             borderRadius: 14,
             background: 'rgba(255, 107, 53, 0.12)',
             border: '1px solid rgba(255, 107, 53, 0.35)',
             fontSize: 13,
           }}
         >
-          <strong>最大生命 +{toStage.hpGain}，并立刻回复 {toStage.hpGain + 10} 点生命值</strong>
+          <strong>最大生命 +{toStage.hpGain}，并全额回满生命值进入下一区域！</strong>
           <span>
             特性升级为【{toStage.abilityName}】：{toStage.abilityDesc}
           </span>
@@ -303,7 +541,7 @@ export const EvolutionScreen: React.FC<EvolutionScreenProps> = ({
             gap: 8,
           }}
         >
-          <h3 style={{ margin: 0 }}>选择 1 张进化专属/高阶技能牌，完成进化！</h3>
+          <h3 style={{ margin: 0 }}>选择 1 张高阶技能牌，开启下一区域！</h3>
           <button type="button" className="btn" onClick={() => onConfirmEvolution(undefined)}>
             跳过选牌直接进化
           </button>
@@ -325,6 +563,61 @@ export const EvolutionScreen: React.FC<EvolutionScreenProps> = ({
   );
 };
 
+/* ==================== Secret Boss Red Invitation (Lv.5) ==================== */
+interface RedInviteScreenProps {
+  onFightRed: () => void;
+  onFinishVictory: () => void;
+}
+
+export const RedInviteScreen: React.FC<RedInviteScreenProps> = ({
+  onFightRed,
+  onFinishVictory,
+}) => {
+  return (
+    <main className="panel-screen">
+      <div
+        className="surface-box"
+        style={{
+          textAlign: 'center',
+          borderColor: 'rgba(239, 68, 68, 0.65)',
+          boxShadow: '0 0 42px rgba(239, 68, 68, 0.2)',
+          padding: '32px 20px',
+        }}
+      >
+        <div className="title-badge" style={{ borderColor: '#ef4444', color: '#fca5a5' }}>
+          <Crown size={14} /> 白银山之巅 · 隐藏终极挑战
+        </div>
+        <h2 style={{ margin: '8px 0', fontSize: 28 }}>传奇训练家 · 赤红 现身了！</h2>
+        <p style={{ color: '#cbd5e1', fontSize: 15, margin: '8px auto 22px', maxWidth: 520 }}>
+          “......！”
+          <br />
+          在最高难度 Lv.5 击败青绿后，沉默的传奇训练家从风雪中走来，向你的完全体牌组发起终极 3 只车轮决战（皮卡丘 → 卡比兽 → 妙蛙花）。
+        </p>
+
+        <div className="evo-hero" style={{ gap: 18 }}>
+          <PokemonSprite dexId={25} name="皮卡丘" size={96} />
+          <PokemonSprite dexId={143} name="卡比兽" size={118} />
+          <PokemonSprite dexId={3} name="妙蛙花" size={112} />
+        </div>
+
+        <div className="title-actions" style={{ marginTop: 22 }}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ padding: '13px 30px', fontSize: 16 }}
+            onClick={onFightRed}
+          >
+            <Swords size={18} /> 满血迎战赤红！
+          </button>
+          <button type="button" className="btn" onClick={onFinishVictory}>
+            见好就收 · 直接结算冠军
+          </button>
+        </div>
+      </div>
+    </main>
+  );
+};
+
 /* ==================== Pokémon Center Screen ==================== */
 interface CenterScreenProps {
   run: RunState;
@@ -338,7 +631,9 @@ export const CenterScreen: React.FC<CenterScreenProps> = ({
   onUpgradeCard,
 }) => {
   const [pickingUpgrade, setPickingUpgrade] = useState(false);
-  const healAmt = Math.round(run.maxHp * 0.35);
+  const asc = getAscensionInfo(run.ascension);
+  const healPct = Math.round(asc.centerHealRatio * 100);
+  const healAmt = Math.round(run.maxHp * asc.centerHealRatio);
   const upgradeableCards = run.deck.filter((c) => !c.upgraded);
 
   return (
@@ -346,7 +641,7 @@ export const CenterScreen: React.FC<CenterScreenProps> = ({
       <div className="surface-box" style={{ textAlign: 'center' }}>
         <h2 style={{ margin: '0 0 6px' }}>🏥 宝可梦中心</h2>
         <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 14 }}>
-          乔伊小姐向你微笑致意。你可以选择恢复体力，或特训升级 1 张招式牌。
+          乔伊小姐向你微笑致意。选择恢复体力，或特训升级 1 张招式牌。
         </p>
       </div>
 
@@ -355,7 +650,7 @@ export const CenterScreen: React.FC<CenterScreenProps> = ({
           <HeartPulse size={38} color="#4ade80" />
           <h3 style={{ margin: 0 }}>体力恢复</h3>
           <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>
-            回复 35% 最大生命值（+{healAmt} HP）。当前：{run.hp}/{run.maxHp}
+            回复 {healPct}% 最大生命值（+{healAmt} HP）。当前：{run.hp}/{run.maxHp}
           </p>
           <button type="button" className="btn btn-primary" onClick={onRest}>
             休息回复
@@ -366,7 +661,7 @@ export const CenterScreen: React.FC<CenterScreenProps> = ({
           <Sparkles size={38} color="#facc15" />
           <h3 style={{ margin: 0 }}>招式特训（升级 +）</h3>
           <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>
-            选择牌组中 1 张未升级的技能牌，强化其伤害、格挡或状态层数。
+            选择牌组中 1 张未升级的技能牌，强化其数值或降低费用。
           </p>
           <button
             type="button"
@@ -429,7 +724,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
         <div>
           <h2 style={{ margin: '0 0 4px' }}>🏪 友好商店 & 忘光老爷爷</h2>
           <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>
-            当前持有金币：<strong style={{ color: '#facc15' }}>{run.gold}</strong> · 删掉多余的「抓/格挡」能让核心流派抽得更稳！
+            当前金币：<strong style={{ color: '#facc15' }}>{run.gold}</strong> · 精简基础牌能让核心流派抽得更稳！
           </p>
         </div>
         <button type="button" className="btn btn-primary" onClick={onLeave}>
@@ -491,7 +786,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                 🧹 忘光老爷爷（删牌）
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                永久移除牌组中的 1 张牌，提高核心流派牌的上手率（每店限 1 次）。
+                永久移除牌组中的 1 张牌，提高核心流派牌上手率（每店限 1 次）。
               </div>
             </div>
             <button
@@ -529,10 +824,18 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
 interface EndScreenProps {
   run: RunState;
   won: boolean;
-  onRestart: () => void;
+  unlockedNextAscension: number | null;
+  onBackToTitle: () => void;
+  onStartNextAscension?: (level: number) => void;
 }
 
-export const EndScreen: React.FC<EndScreenProps> = ({ run, won, onRestart }) => {
+export const EndScreen: React.FC<EndScreenProps> = ({
+  run,
+  won,
+  unlockedNextAscension,
+  onBackToTitle,
+  onStartNextAscension,
+}) => {
   const stage = getPokemonStage(run.pokemonLineId, run.stageIndex);
 
   return (
@@ -546,36 +849,50 @@ export const EndScreen: React.FC<EndScreenProps> = ({ run, won, onRestart }) => 
       >
         <div className="title-badge">
           {won ? <Trophy size={14} /> : <Flame size={14} />}
-          {won ? '试炼制霸！' : '旅途暂歇'}
+          {run.defeatedRed
+            ? '白银山传奇制霸！'
+            : won
+              ? `关都联盟冠军 · Lv.${run.ascension} 通关`
+              : `止步第 ${run.act} 区域 · F${run.currentFloor}`}
         </div>
-        <h2 style={{ margin: '0 0 10px', fontSize: 30 }}>
-          {won ? `恭喜！${stage.name} 登顶关都试炼之塔！` : `${stage.name} 倒在了第 ${run.currentFloor} 层`}
+        <h2 style={{ margin: '0 0 10px', fontSize: 28 }}>
+          {run.defeatedRed
+            ? `${stage.name} 击败了传奇赤红，加冕无上巅峰！`
+            : won
+              ? `${stage.name} 登上关都联盟冠军殿堂！`
+              : `${stage.name} 倒在了挑战途中`}
         </h2>
 
+        {unlockedNextAscension !== null && (
+          <div className="full-heal-banner" style={{ marginBottom: 14 }}>
+            🔓 已解锁全新进阶难度：<strong>Lv.{unlockedNextAscension}</strong>！
+          </div>
+        )}
+
         <div style={{ margin: '12px 0' }}>
-          <PokemonSprite dexId={stage.dexId} name={stage.name} size={148} />
+          <PokemonSprite dexId={stage.dexId} name={stage.name} size={144} />
         </div>
 
         <div
           style={{
             display: 'flex',
             justifyContent: 'center',
-            gap: 18,
+            gap: 16,
             flexWrap: 'wrap',
             margin: '16px 0 22px',
             fontSize: 14,
           }}
         >
-          <span>到达层数：第 {run.currentFloor} / 12 层</span>
+          <span>难度：Lv.{run.ascension}</span>
           <span>击败宝可梦：{run.stats.enemiesDefeated}</span>
-          <span>打出卡牌：{run.stats.cardsPlayed}</span>
+          <span>击破精英：{run.stats.elitesDefeated}</span>
           <span>最终牌组：{run.deck.length} 张</span>
         </div>
 
         {run.items.length > 0 && (
           <div style={{ marginBottom: 20 }}>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
-              收集到的携带道具
+              收集到的携带道具（{run.items.length}）
             </div>
             <div style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
               {run.items.map((id) => {
@@ -590,14 +907,26 @@ export const EndScreen: React.FC<EndScreenProps> = ({ run, won, onRestart }) => 
           </div>
         )}
 
-        <button
-          type="button"
-          className="btn btn-primary"
-          style={{ padding: '12px 30px', fontSize: 16 }}
-          onClick={onRestart}
-        >
-          再来一局新构筑
-        </button>
+        <div className="title-actions">
+          {unlockedNextAscension !== null && onStartNextAscension && (
+            <button
+              type="button"
+              className="btn btn-gold"
+              style={{ padding: '12px 26px', fontSize: 15 }}
+              onClick={() => onStartNextAscension(unlockedNextAscension)}
+            >
+              直接挑战 Lv.{unlockedNextAscension} <ArrowRight size={16} />
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ padding: '12px 28px', fontSize: 15 }}
+            onClick={onBackToTitle}
+          >
+            返回标题界面
+          </button>
+        </div>
       </div>
 
       <div className="surface-box">

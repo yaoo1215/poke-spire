@@ -41,12 +41,7 @@ export const CardView: React.FC<CardViewProps> = ({
   const cost = getCardCost(card);
   const baseDamage = (card.upgraded ? def.upgraded.damage : def.base.damage) ?? null;
 
-  const poolBadge =
-    def.pool === 'starter'
-      ? '初始'
-      : def.pool.startsWith('signature:')
-        ? '专属技'
-        : '火系共通';
+  const archetypeBadge = def.archetypeTag ?? (def.pool.startsWith('signature:') ? '专属' : '火系');
 
   const classes = [
     'game-card',
@@ -71,8 +66,8 @@ export const CardView: React.FC<CardViewProps> = ({
 
       <div className="card-tags">
         <span className="card-tag">{CARD_TYPE_LABEL[def.cardType]}</span>
-        <span className={`card-tag ${def.pool.startsWith('signature:') ? 'sig' : ''}`}>
-          {poolBadge}
+        <span className={`card-tag ${def.rarity === 'rare' ? 'sig' : ''}`}>
+          {archetypeBadge}
         </span>
       </div>
 

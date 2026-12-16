@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowRight, Shield, Sparkles, Swords } from 'lucide-react';
+import { ArrowRight, Crown, Shield, Sparkles, Swords } from 'lucide-react';
 import { getCardDef } from '../data/cards';
 import { getPokemonStage } from '../data/pokemon';
 import {
@@ -58,14 +58,12 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
 
     const def = getCardDef(card.defId);
 
-    // 自身 / 全体牌，或者场上只剩 1 个敌人时：单击直接打出！
     if (def.target !== 'enemy' || aliveEnemies.length <= 1) {
       onPlayCard(card.uid, aliveEnemies[0]?.uid);
       setSelectedUid(null);
       return;
     }
 
-    // 多敌人时：再次点击已选中牌默认打第一个敌人；否则进入点选目标态
     if (selectedUid === card.uid) {
       onPlayCard(card.uid, aliveEnemies[0]?.uid);
       setSelectedUid(null);
@@ -84,12 +82,12 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
   const renderIntent = (enemy: EnemyInstance) => {
     const move = enemy.currentMove;
     const isAttack = Boolean(move.damage);
-    const dmg = computeEnemyIntentDamage(enemy, combat.playerStatuses, move);
+    const dmg = computeEnemyIntentDamage(enemy, combat.playerStatuses, move, run.ascension);
     const hits = move.hits ?? 1;
 
     const pillClass = isAttack
       ? 'attack'
-      : move.block && !move.strength && !move.heal
+      : move.block && !move.strength && !move.heal && !move.thorns
         ? 'defend'
         : 'buff';
 
@@ -97,26 +95,27 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
       <div className={`intent-pill ${pillClass}`} title={`${move.name}：${move.desc}`}>
         {isAttack ? (
           <>
-            <Swords size={13} />
+            <Swords size={12} />
             <span>
               {move.name} · {hits > 1 ? `${dmg}×${hits}` : dmg}
             </span>
           </>
-        ) : move.block && !move.strength && !move.heal ? (
+        ) : move.block && !move.strength && !move.heal && !move.thorns ? (
           <>
-            <Shield size={13} />
+            <Shield size={12} />
             <span>
               {move.name} · +{move.block}盾
             </span>
           </>
         ) : (
           <>
-            <Sparkles size={13} />
+            <Sparkles size={12} />
             <span>
               {move.name}
               {move.heal ? ` · +${move.heal}血` : ''}
               {move.strength ? ` · +${move.strength}力` : ''}
               {move.block ? ` · +${move.block}盾` : ''}
+              {move.thorns ? ` · +${move.thorns}反伤` : ''}
             </span>
           </>
         )}
@@ -128,25 +127,70 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
   const hpPct = Math.max(0, Math.min(100, (run.hp / run.maxHp) * 100));
   const latestLog = combat.log[combat.log.length - 1];
 
+  const playerAnimClass =
+    combat.playerAnim === 'attack'
+      ? 'anim-lunge-right'
+      : combat.playerAnim === 'hit'
+        ? 'anim-hit-shake'
+        : '';
+
   return (
     <main className="combat-screen">
+      {/* ===== Trainer Relay Header (Elite Four / Champion / Red) ===== */}
+      {combat.trainerName && (
+        <div className="trainer-relay-bar">
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 800 }}>
+            <Crown size={15} color="#fbbf24" />
+            <span>
+              {combat.trainerTitle} · {combat.trainerName}
+            </span>
+          </div>
+          <div className="pokeball-roster" title="对手剩余精灵球数量">
+            {Array.from({ length: combat.relayTotal }).map((_, idx) => {
+              const isDefeated = idx < combat.relayDefeated;
+              const isCurrent = idx === combat.relayDefeated && combat.phase !== 'victory';
+              return (
+                <span
+                  key={idx}
+                  className={`pokeball-dot ${isDefeated ? 'fainted' : isCurrent ? 'active' : 'waiting'}`}
+                />
+              );
+            })}
+            <span style={{ fontSize: 12, color: '#cbd5e1', marginLeft: 4 }}>
+              {Math.min(combat.relayDefeated + 1, combat.relayTotal)}/{combat.relayTotal}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* ===== Battle Arena ===== */}
       <section className="arena">
         <div className="turn-banner">
           <span>第 {combat.turn} 回合</span>
+          {combat.cardsPlayedThisTurn > 0 && (
+            <>
+              <span>·</span>
+              <span style={{ color: '#fde047' }}>已出 {combat.cardsPlayedThisTurn} 牌</span>
+            </>
+          )}
           <span>·</span>
           <span>
             {selectedCard
-              ? `请点击目标敌人打出「${getCardDef(selectedCard.defId).name}」（或再点一次牌面）`
-              : combat.phase === 'victory'
-                ? '战斗胜利！'
-                : '点击手牌出招'}
+              ? `点选敌人打出「${getCardDef(selectedCard.defId).name}」`
+              : combat.relayBanner && combat.phase !== 'victory'
+                ? combat.relayBanner
+                : combat.phase === 'victory'
+                  ? '战斗胜利！'
+                  : '点击手牌出招'}
           </span>
         </div>
 
         {/* Player Side */}
         <div className="combatant-card">
-          <div className="sprite-stage player">
+          <div
+            key={`player-${combat.lastAnimKey}`}
+            className={`sprite-stage player ${playerAnimClass}`}
+          >
             <div className="popup-stack">
               {playerPopups.map((p) => (
                 <span key={p.id} className="popup-tag" style={{ color: p.color }}>
@@ -155,7 +199,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
               ))}
             </div>
             <div className="sprite-shadow" />
-            <PokemonSprite dexId={stage.dexId} name={stage.name} size={142} />
+            <PokemonSprite dexId={stage.dexId} name={stage.name} size={136} />
           </div>
 
           <div className="hp-bar-wrap">
@@ -181,13 +225,18 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
           </div>
 
           <div className="status-row">
-            {isBlazeActive(run) && <span className="status-chip burn">🔥 猛火触发</span>}
+            {isBlazeActive(run) && <span className="status-chip burn">🔥 猛火</span>}
             {combat.playerStatuses.strength !== 0 && (
               <span className="status-chip strength">力量 +{combat.playerStatuses.strength}</span>
             )}
             {combat.playerStatuses.sunnyBurn > 0 && (
               <span className="status-chip sunny">
-                ☀️ 大晴天 {combat.playerStatuses.sunnyBurn}/回合
+                ☀️ 晴天 {combat.playerStatuses.sunnyBurn}
+              </span>
+            )}
+            {combat.playerStatuses.tailwindDraw > 0 && (
+              <span className="status-chip sunny">
+                🌪️ 顺风 +{combat.playerStatuses.tailwindDraw}抽
               </span>
             )}
             {combat.playerStatuses.weak > 0 && (
@@ -207,6 +256,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
             const enemyHpPct = Math.max(0, Math.min(100, (enemy.hp / enemy.maxHp) * 100));
             const isTargetable = Boolean(selectedCard && enemy.hp > 0);
             const enemyPopups = combat.popups.filter((p) => p.targetId === enemy.uid);
+            const wasHit = combat.hitEnemyUids.includes(enemy.uid);
 
             return (
               <div
@@ -216,7 +266,10 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
               >
                 {enemy.hp > 0 && renderIntent(enemy)}
 
-                <div className={`sprite-stage ${enemy.isBoss ? 'boss' : ''}`}>
+                <div
+                  key={`${enemy.uid}-${combat.lastAnimKey}`}
+                  className={`sprite-stage ${enemy.isBoss || enemy.isElite ? 'boss' : ''} ${wasHit ? 'anim-hit-shake' : ''}`}
+                >
                   <div className="popup-stack">
                     {enemyPopups.map((p) => (
                       <span key={p.id} className="popup-tag" style={{ color: p.color }}>
@@ -228,7 +281,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                   <PokemonSprite
                     dexId={enemy.dexId}
                     name={enemy.name}
-                    size={enemy.isBoss ? 168 : 132}
+                    size={enemy.isBoss ? 156 : enemy.isElite ? 144 : 124}
                   />
                 </div>
 
@@ -260,6 +313,11 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                   {enemy.statuses.strength > 0 && (
                     <span className="status-chip strength">力量 +{enemy.statuses.strength}</span>
                   )}
+                  {enemy.statuses.thorns > 0 && (
+                    <span className="status-chip vulnerable">
+                      🌵 反伤 {enemy.statuses.thorns}
+                    </span>
+                  )}
                   {enemy.statuses.vulnerable > 0 && (
                     <span className="status-chip vulnerable">
                       易伤 {enemy.statuses.vulnerable}
@@ -283,11 +341,11 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
             borderColor: 'rgba(74, 222, 128, 0.5)',
             background: 'rgba(20, 83, 45, 0.35)',
             color: '#dcfce7',
-            padding: '12px 18px',
+            padding: '10px 16px',
           }}
         >
-          <span style={{ fontWeight: 700, fontSize: 15 }}>
-            🎉 击败了全部敌人！准备领取战利品并构建牌组。
+          <span style={{ fontWeight: 700, fontSize: 14 }}>
+            🎉 {combat.trainerName ? `击败了${combat.trainerTitle} ${combat.trainerName}全部阵容！` : '战斗胜利！领取战利品。'}
           </span>
           <button type="button" className="btn btn-primary" onClick={onClaimVictory}>
             领取奖励 <ArrowRight size={16} />
@@ -297,7 +355,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
         <div className="combat-log-strip">
           <span>{latestLog ? latestLog.text : '战斗进行中...'}</span>
           <span>
-            消耗堆：{combat.exhaustPile.length} · 快捷键：按 <kbd>E</kbd> 结束回合
+            消耗堆：{combat.exhaustPile.length} · 快捷键：<kbd>E</kbd> 结束回合
           </span>
         </div>
       )}
@@ -378,7 +436,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
       {pileView === 'draw' && (
         <DeckModal
           title="抽牌堆"
-          subtitle="仅展示牌堆内卡牌（按牌序检视）"
+          subtitle="牌堆内卡牌检视"
           cards={combat.drawPile}
           onClose={() => setPileView(null)}
         />

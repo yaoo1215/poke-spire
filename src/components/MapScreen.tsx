@@ -1,6 +1,14 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Crown, HeartPulse, ShoppingBag, Swords } from 'lucide-react';
-import { getSelectableNodeIds } from '../engine/mapGenerator';
+import {
+  Crown,
+  Gift,
+  HeartPulse,
+  HelpCircle,
+  ShoppingBag,
+  Skull,
+  Swords,
+} from 'lucide-react';
+import { ACT_TITLES, getSelectableNodeIds } from '../engine/mapGenerator';
 import { MapNode, MapNodeType, RunState } from '../types/game';
 
 interface MapScreenProps {
@@ -14,9 +22,18 @@ function getNodeIcon(type: MapNodeType) {
       return <HeartPulse size={16} color="#4ade80" />;
     case 'shop':
       return <ShoppingBag size={16} color="#facc15" />;
-    case 'boss_evo1':
-    case 'boss_evo2':
-    case 'final_boss':
+    case 'treasure':
+      return <Gift size={16} color="#fbbf24" />;
+    case 'event':
+      return <HelpCircle size={16} color="#38bdf8" />;
+    case 'elite':
+      return <Skull size={16} color="#c084fc" />;
+    case 'boss_lorelei':
+    case 'boss_bruno':
+    case 'boss_agatha':
+    case 'boss_lance':
+    case 'boss_champion':
+    case 'boss_red':
       return <Crown size={16} color="#fb923c" />;
     default:
       return <Swords size={16} color="#f87171" />;
@@ -29,38 +46,45 @@ export const MapScreen: React.FC<MapScreenProps> = ({ run, onSelectNode }) => {
     [run.map, run.currentFloor, run.currentNodeId]
   );
 
-  const activeRowRef = useRef<HTMLDivElement | null>(null);
-  const targetFloor = Math.min(12, run.currentFloor + 1);
-
-  useEffect(() => {
-    activeRowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, [targetFloor]);
+  const actMeta = ACT_TITLES[run.act] ?? ACT_TITLES[1];
 
   const floors = useMemo(() => {
     const grouped = new Map<number, MapNode[]>();
+    let maxFloor = 0;
     for (const node of run.map) {
       const list = grouped.get(node.floor) ?? [];
       list.push(node);
       grouped.set(node.floor, list);
+      if (node.floor > maxFloor) maxFloor = node.floor;
     }
-    return Array.from({ length: 12 }, (_, i) => i + 1).map((floor) => ({
+    return Array.from({ length: maxFloor }, (_, i) => i + 1).map((floor) => ({
       floor,
       nodes: grouped.get(floor) ?? [],
     }));
   }, [run.map]);
 
+  const activeRowRef = useRef<HTMLDivElement | null>(null);
+  const maxFloor = floors.length;
+  const targetFloor = Math.min(maxFloor, run.currentFloor + 1);
+
+  useEffect(() => {
+    activeRowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [run.act, targetFloor]);
+
   return (
     <main className="map-screen">
       <div className="map-header">
         <div>
-          <h2>关都试炼之塔 · 选择下一层路线</h2>
-          <p>第 4 层与第 8 层首领战胜利后将触发进化；第 12 层为最终首领战。</p>
+          <h2>{actMeta.name}</h2>
+          <p>{actMeta.bossHint}</p>
         </div>
         <div className="map-legend">
-          <span>⚔️ 野生遭遇</span>
-          <span>🏥 宝可梦中心</span>
-          <span>🏪 友好商店</span>
-          <span>👑 首领/进化节点</span>
+          <span>⚔️ 野生</span>
+          <span>💀 精英(掉道具)</span>
+          <span>🎁 宝箱</span>
+          <span>❓ 奇遇</span>
+          <span>🏥 中心</span>
+          <span>🏪 商店</span>
         </div>
       </div>
 
@@ -71,14 +95,17 @@ export const MapScreen: React.FC<MapScreenProps> = ({ run, onSelectNode }) => {
             const renderNodeButton = (node: MapNode) => {
               const isSelectable = selectableIds.has(node.id);
               const isCurrent = run.currentNodeId === node.id;
-              const isBoss =
-                node.type === 'boss_evo1' ||
-                node.type === 'boss_evo2' ||
-                node.type === 'final_boss';
+              const isBoss = node.type.startsWith('boss_');
+              const isElite = node.type === 'elite';
+              const isTreasure = node.type === 'treasure';
+              const isEvent = node.type === 'event';
 
               const classes = [
                 'map-node',
                 isBoss ? 'boss' : '',
+                isElite ? 'node-elite' : '',
+                isTreasure ? 'node-treasure' : '',
+                isEvent ? 'node-event' : '',
                 node.visited ? 'visited' : '',
                 isCurrent ? 'current' : '',
                 isSelectable ? 'selectable' : '',

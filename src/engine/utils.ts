@@ -31,5 +31,7 @@ export function createEmptyStatuses(): StatusEffects {
     vulnerable: 0,
     weak: 0,
     sunnyBurn: 0,
+    tailwindDraw: 0,
+    thorns: 0,
   };
 }

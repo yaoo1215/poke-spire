@@ -27,7 +27,7 @@ export const HELD_ITEMS: Record<string, HeldItemDefinition> = {
     name: '气势披带',
     price: 125,
     icon: '🧣',
-    description: '每场战斗 1 次，受到致命伤害时以 1 HP 存活并获得 10 点格挡。',
+    description: '每场战斗 1 次，受到致命伤害时以 1 HP 存活并获得 12 点格挡。',
   },
   rocky_helmet: {
     id: 'rocky_helmet',
@@ -70,6 +70,48 @@ export const HELD_ITEMS: Record<string, HeldItemDefinition> = {
     price: 110,
     icon: '⚡',
     description: '每场战斗的第 1 回合额外抽 2 张牌。',
+  },
+  wide_lens: {
+    id: 'wide_lens',
+    name: '广角镜',
+    price: 120,
+    icon: '🔍',
+    description: '每次通过卡牌施加「灼烧」时，额外多施加 2 层。',
+  },
+  metronome: {
+    id: 'metronome',
+    name: '节拍器',
+    price: 140,
+    icon: '🎵',
+    description: '每回合第 4 张打出的牌，回复 1 点能量并抽 1 张牌（连击流神器）。',
+  },
+  sitrus_berry: {
+    id: 'sitrus_berry',
+    name: '文柚果',
+    price: 115,
+    icon: '🍋',
+    description: '每场战斗首次生命值降至 50% 以下时，立刻回复 12 点生命值。',
+  },
+  dragon_fang: {
+    id: 'dragon_fang',
+    name: '龙之牙',
+    price: 125,
+    icon: '🦷',
+    description: '战斗开始获得 6 点格挡；所有龙系与飞行系攻击牌伤害 +3。',
+  },
+  expert_belt: {
+    id: 'expert_belt',
+    name: '达人带',
+    price: 130,
+    icon: '🎗️',
+    description: '在精英战、四天王与冠军战中，所有攻击牌伤害 +3。',
+  },
+  white_herb: {
+    id: 'white_herb',
+    name: '白色香草',
+    price: 110,
+    icon: '🌿',
+    description: '完全免疫敌人施加的「虚弱」效果。',
   },
 };
 
