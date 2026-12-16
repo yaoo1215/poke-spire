@@ -6,6 +6,7 @@ import {
   CardInstance,
   CombatLogEntry,
   CombatState,
+  EnemyDefinition,
   EnemyInstance,
   EnemyMove,
   FloatingPopup,
@@ -16,11 +17,105 @@ import {
 import { createEmptyStatuses, nextUid, pickRandomDistinct, shuffle } from './utils';
 
 export const MAX_WATER_PRESSURE = 5;
+export const SHELL_ARMOR_CAP = 18;
 
 let _eventCounter = 1;
 function nextEventId(): number {
   _eventCounter += 1;
   return _eventCounter;
+}
+
+function weightedPickMove(moves: EnemyMove[]): EnemyMove {
+  const totalWeight = moves.reduce((sum, m) => sum + (m.weight ?? 30), 0);
+  if (totalWeight <= 0) return moves[0];
+  let roll = Math.random() * totalWeight;
+  for (const m of moves) {
+    roll -= m.weight ?? 30;
+    if (roll <= 0) return m;
+  }
+  return moves[moves.length - 1];
+}
+
+function pickNextEnemyMove(
+  def: EnemyDefinition,
+  aiState: {
+    turnsActed: number;
+    lastMoveId: string | null;
+    consecutiveCount: number;
+    moveCooldowns: Record<string, number>;
+  }
+): { move: EnemyMove; moveIndex: number } {
+  const moves = def.moves;
+  if (moves.length <= 1) {
+    return { move: moves[0], moveIndex: 0 };
+  }
+
+  // Turn 1 opener priority
+  if (aiState.turnsActed === 0) {
+    const openers = moves.filter((m) => m.opener);
+    if (openers.length > 0) {
+      const chosen = weightedPickMove(openers);
+      return { move: chosen, moveIndex: moves.findIndex((m) => m.id === chosen.id) };
+    }
+  }
+
+  const notOnCooldown = moves.filter((m) => (aiState.moveCooldowns[m.id] ?? 0) <= 0);
+  const cdPool = notOnCooldown.length > 0 ? notOnCooldown : moves;
+
+  const eligible = cdPool.filter((m) => {
+    if (m.id !== aiState.lastMoveId) return true;
+    const limit = m.maxConsecutive ?? 2;
+    return aiState.consecutiveCount < limit;
+  });
+
+  const finalPool = eligible.length > 0 ? eligible : cdPool;
+  const chosen = weightedPickMove(finalPool);
+  return { move: chosen, moveIndex: moves.findIndex((m) => m.id === chosen.id) };
+}
+
+function createStatusCardInstance(cardId: string): CardInstance {
+  return {
+    uid: nextUid('status'),
+    defId: cardId,
+    upgraded: false,
+  };
+}
+
+function hasAliveNoGuard(enemies?: EnemyInstance[]): boolean {
+  if (!enemies) return false;
+  return enemies.some((e) => e.hp > 0 && e.passive?.id === 'no_guard');
+}
+
+function applyEnemyEntryPassives(
+  enemies: EnemyInstance[],
+  discardPile: CardInstance[],
+  popups: FloatingPopup[],
+  log: CombatLogEntry[]
+): void {
+  for (const enemy of enemies) {
+    if (enemy.hp <= 0) continue;
+    if (enemy.passive?.id === 'no_guard') {
+      discardPile.push(createStatusCardInstance('status_rubble'));
+      discardPile.push(createStatusCardInstance('status_rubble'));
+      popups.push({
+        id: nextEventId(),
+        targetId: enemy.uid,
+        text: '💥 无防守 +2碎岩!',
+        color: '#f97316',
+      });
+      log.push({
+        id: nextEventId(),
+        text: `💥 ${enemy.name} 发动【无防守】：双方攻击伤害 +20%，并往你的弃牌堆塞入 2 张「🪨 碎岩」！`,
+        tone: 'damage',
+      });
+    } else if (enemy.passive?.id === 'torrent_armor') {
+      log.push({
+        id: nextEventId(),
+        text: `🛡️ ${enemy.name} 发动【激流装甲】：每回合自带 10 点基础格挡！`,
+        tone: 'block',
+      });
+    }
+  }
 }
 
 function createEnemyInstance(
@@ -40,6 +135,15 @@ function createEnemyInstance(
     statuses.strength += asc.bossStartStrength;
   }
 
+  const initialPick = pickNextEnemyMove(def, {
+    turnsActed: 0,
+    lastMoveId: null,
+    consecutiveCount: 0,
+    moveCooldowns: {},
+  });
+
+  const startBlock = def.passive?.id === 'torrent_armor' ? 10 : 0;
+
   return {
     uid: nextUid('enemy'),
     defId: def.id,
@@ -47,12 +151,19 @@ function createEnemyInstance(
     name: def.name,
     hp: scaledHp,
     maxHp: scaledHp,
-    block: 0,
+    block: startBlock,
     statuses,
-    moveIndex: 0,
-    currentMove: def.moves[0],
+    moveIndex: initialPick.moveIndex,
+    currentMove: initialPick.move,
     isBoss,
     isElite,
+    passive: def.passive,
+    passiveCounter: 0,
+    multiscaleReady: def.passive?.id === 'multiscale',
+    lastMoveId: null,
+    consecutiveCount: 0,
+    moveCooldowns: {},
+    turnsActed: 0,
   };
 }
 
@@ -159,6 +270,14 @@ export function computeCardDamage(
     dmg *= 2;
   }
 
+  if ((combat.playerStatuses.nextAttackBonusPct ?? 0) > 0) {
+    dmg = Math.floor(dmg * (1 + (combat.playerStatuses.nextAttackBonusPct ?? 0) / 100));
+  }
+
+  if (hasAliveNoGuard(combat.enemies)) {
+    dmg = Math.round(dmg * 1.2);
+  }
+
   if (combat.playerStatuses.weak > 0 && !vals.ignoreWeak) {
     dmg = Math.floor(dmg * 0.75);
   }
@@ -174,11 +293,15 @@ export function computeEnemyIntentDamage(
   enemy: EnemyInstance,
   playerStatuses: StatusEffects,
   move: EnemyMove,
-  ascension = 0
+  ascension = 0,
+  allEnemies?: EnemyInstance[]
 ): number {
   if (!move.damage) return 0;
   const asc = getAscensionInfo(ascension);
   let dmg = Math.round(move.damage * asc.enemyDmgMult) + enemy.statuses.strength;
+  if (enemy.passive?.id === 'no_guard' || hasAliveNoGuard(allEnemies)) {
+    dmg = Math.round(dmg * 1.2);
+  }
   if (enemy.statuses.weak > 0) {
     dmg = Math.floor(dmg * 0.75);
   }
@@ -193,10 +316,16 @@ function drawCards(
   discardPile: CardInstance[],
   hand: CardInstance[],
   count: number
-): { drawPile: CardInstance[]; discardPile: CardInstance[]; hand: CardInstance[] } {
+): {
+  drawPile: CardInstance[];
+  discardPile: CardInstance[];
+  hand: CardInstance[];
+  newlyDrawn: CardInstance[];
+} {
   let dPile = [...drawPile];
   let disc = [...discardPile];
   const nextHand = [...hand];
+  const newlyDrawn: CardInstance[] = [];
 
   for (let i = 0; i < count; i++) {
     if (nextHand.length >= 10) break;
@@ -206,10 +335,48 @@ function drawCards(
       disc = [];
     }
     const top = dPile.pop();
-    if (top) nextHand.push(top);
+    if (top) {
+      nextHand.push(top);
+      newlyDrawn.push(top);
+    }
   }
 
-  return { drawPile: dPile, discardPile: disc, hand: nextHand };
+  return { drawPile: dPile, discardPile: disc, hand: nextHand, newlyDrawn };
+}
+
+function applyOnDrawCardEffects(
+  newlyDrawn: CardInstance[],
+  playerStatuses: StatusEffects,
+  items: string[],
+  popups: FloatingPopup[],
+  log: CombatLogEntry[]
+): void {
+  for (const card of newlyDrawn) {
+    const def = getCardDef(card.defId);
+    const vals = getCardValues(card);
+    if (vals.onDrawWeak) {
+      if (items.includes('white_herb')) {
+        log.push({
+          id: nextEventId(),
+          text: `抽到「${def.name}」，但白色香草抵消了虚弱效果！`,
+          tone: 'heal',
+        });
+      } else {
+        playerStatuses.weak += vals.onDrawWeak;
+        popups.push({
+          id: nextEventId(),
+          targetId: 'player',
+          text: `👻 ${def.name}: 虚弱+${vals.onDrawWeak}`,
+          color: '#c084fc',
+        });
+        log.push({
+          id: nextEventId(),
+          text: `👻 抽到了「${def.name}」，立刻受到 ${vals.onDrawWeak} 层「虚弱」！`,
+          tone: 'damage',
+        });
+      }
+    }
+  }
 }
 
 export function startCombat(run: RunState, floor: number, nodeType: MapNodeType): CombatState {
@@ -276,6 +443,7 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
   const initialDrawCount = run.items.includes('quick_claw') ? 7 : 5;
   const shuffledDeck = shuffle(run.deck.map((c) => ({ ...c })));
   const drawn = drawCards(shuffledDeck, [], [], initialDrawCount);
+  const popups: FloatingPopup[] = [];
 
   const log: CombatLogEntry[] = [
     {
@@ -286,6 +454,9 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
       tone: 'system',
     },
   ];
+
+  applyEnemyEntryPassives(enemies, drawn.discardPile, popups, log);
+  applyOnDrawCardEffects(drawn.newlyDrawn, playerStatuses, run.items, popups, log);
 
   return {
     turn: 1,
@@ -306,7 +477,7 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     sitrusUsed: false,
     phase: 'player_turn',
     log,
-    popups: [],
+    popups,
     isBossFight,
     isEliteFight,
     nodeType,
@@ -329,12 +500,53 @@ function dealDamageToEnemy(
   rawDamage: number,
   popups: FloatingPopup[],
   log: CombatLogEntry[],
-  options?: { ignoreBlock?: boolean; popupLabel?: string; color?: string }
+  options?: {
+    ignoreBlock?: boolean;
+    isDirectAttack?: boolean;
+    popupLabel?: string;
+    color?: string;
+  }
 ): { enemy: EnemyInstance; hpLost: number } {
   let block = enemy.block;
   let hp = enemy.hp;
   let remaining = Math.max(0, rawDamage);
+  let multiscaleReady = enemy.multiscaleReady;
   const statuses = { ...enemy.statuses };
+
+  // 阿渡 · 快龙【多重鳞片】：每回合受到的第 1 次伤害减半！
+  if (enemy.passive?.id === 'multiscale' && multiscaleReady && remaining > 0) {
+    remaining = Math.floor(remaining * 0.5);
+    multiscaleReady = false;
+    popups.push({
+      id: nextEventId(),
+      targetId: enemy.uid,
+      text: '🐉 多重鳞片减半!',
+      color: '#38bdf8',
+    });
+    log.push({
+      id: nextEventId(),
+      text: `🐉 ${enemy.name} 的【多重鳞片】触发，本次伤害减半至 ${remaining}（本回合鳞片已破除）！`,
+      tone: 'block',
+    });
+  }
+
+  // 科拿 · 刺甲贝【坚硬外壳】：单次攻击最多受到 18 点伤害（多段/灼烧/剧毒可克制）
+  if (options?.isDirectAttack && enemy.passive?.id === 'shell_armor' && remaining > SHELL_ARMOR_CAP) {
+    remaining = SHELL_ARMOR_CAP;
+    popups.push({
+      id: nextEventId(),
+      targetId: enemy.uid,
+      text: `🐚 坚硬外壳限伤 ${SHELL_ARMOR_CAP}`,
+      color: '#93c5fd',
+    });
+    log.push({
+      id: nextEventId(),
+      text: `🐚 ${enemy.name} 的【坚硬外壳】挡住了超额爆发，单次攻击伤害限制为 ${SHELL_ARMOR_CAP} 点！`,
+      tone: 'block',
+    });
+  }
+
+  const effectiveRaw = remaining;
 
   if (!options?.ignoreBlock && block > 0) {
     const absorbed = Math.min(block, remaining);
@@ -352,8 +564,8 @@ function dealDamageToEnemy(
     color: options?.color ?? (remaining > 0 ? '#ff6b57' : '#60a5fa'),
   });
 
-  // 睡眠机制：只要受到任何伤害（哪怕被格挡也算受击伤害，或只要 rawDamage > 0）立刻惊醒！
-  if (statuses.sleep > 0 && rawDamage > 0 && hp > 0) {
+  // 睡眠机制：只要受到任何伤害（哪怕被格挡也算受击伤害，或只要 effectiveRaw > 0）立刻惊醒！
+  if (statuses.sleep > 0 && effectiveRaw > 0 && hp > 0) {
     statuses.sleep = 0;
     popups.push({
       id: nextEventId(),
@@ -369,9 +581,28 @@ function dealDamageToEnemy(
   }
 
   return {
-    enemy: { ...enemy, block, hp, statuses },
+    enemy: { ...enemy, block, hp, statuses, multiscaleReady },
     hpLost,
   };
+}
+
+function adjustThermalStackForThickFat(
+  enemy: EnemyInstance,
+  amount: number,
+  popups: FloatingPopup[]
+): number {
+  if (amount <= 0) return 0;
+  if (enemy.passive?.id !== 'thick_fat') return amount;
+  const halved = Math.max(1, Math.floor(amount / 2));
+  if (halved < amount) {
+    popups.push({
+      id: nextEventId(),
+      targetId: enemy.uid,
+      text: '🛡️ 厚脂肪减半',
+      color: '#94a3b8',
+    });
+  }
+  return halved;
 }
 
 function applyFrostToEnemy(
@@ -381,21 +612,22 @@ function applyFrostToEnemy(
   log: CombatLogEntry[]
 ): EnemyInstance {
   if (amount <= 0 || enemy.hp <= 0) return enemy;
+  const actualAmount = adjustThermalStackForThickFat(enemy, amount, popups);
   const statuses = { ...enemy.statuses };
 
   if (statuses.frozen > 0) {
     // 已处于冰冻时最多蓄积到 4 层，避免单回合叠无限永冻
-    statuses.frost = Math.min(4, statuses.frost + amount);
+    statuses.frost = Math.min(4, statuses.frost + actualAmount);
     popups.push({
       id: nextEventId(),
       targetId: enemy.uid,
-      text: `+${amount} 寒霜`,
+      text: `+${actualAmount} 寒霜`,
       color: '#67e8f9',
     });
     return { ...enemy, statuses };
   }
 
-  statuses.frost += amount;
+  statuses.frost += actualAmount;
   if (statuses.frost >= 5) {
     statuses.frost -= 5;
     statuses.frozen = 1;
@@ -516,7 +748,8 @@ function maybeAdvanceTrainerRelay(
   relayTotal: number,
   trainerName: string | undefined,
   ascension: number,
-  items: string[],
+  discardPile: CardInstance[],
+  popups: FloatingPopup[],
   log: CombatLogEntry[]
 ): {
   enemies: EnemyInstance[];
@@ -545,6 +778,8 @@ function maybeAdvanceTrainerRelay(
     text: `⚡ ${banner}`,
     tone: 'system',
   });
+
+  applyEnemyEntryPassives([nextEnemy], discardPile, popups, log);
 
   return {
     enemies: [nextEnemy],
@@ -599,6 +834,8 @@ export function playCardInCombat(
 
   const card = combat.hand[cardIdx];
   const def = getCardDef(card.defId);
+  if (def.unplayable) return run;
+
   const vals = getCardValues(card);
   const cost = getCardCost(card, combat);
 
@@ -756,6 +993,64 @@ export function playCardInCombat(
   }
   if (vals.nextTurnEnergy) {
     playerStatuses.nextTurnEnergy += vals.nextTurnEnergy;
+    if (vals.nextTurnEnergy < 0) {
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: `⚡ 下回合能量 ${vals.nextTurnEnergy}`,
+        color: '#f87171',
+      });
+    }
+  }
+  if (vals.nextAttackBonusPct) {
+    playerStatuses.nextAttackBonusPct =
+      (playerStatuses.nextAttackBonusPct ?? 0) + vals.nextAttackBonusPct;
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: `🎯 下次攻击 +${vals.nextAttackBonusPct}%`,
+      color: '#fde047',
+    });
+  }
+  if (vals.cleansePlayerDebuffs) {
+    const clearedWeak = playerStatuses.weak > 0;
+    const clearedVuln = playerStatuses.vulnerable > 0;
+    playerStatuses.weak = 0;
+    playerStatuses.vulnerable = 0;
+    if (clearedWeak || clearedVuln) {
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: '🍑 负面状态清除!',
+        color: '#4ade80',
+      });
+    }
+  }
+  if (vals.exhaustStatusInHand) {
+    const purged: CardInstance[] = [];
+    const remainingHand: CardInstance[] = [];
+    for (const hCard of hand) {
+      if (getCardDef(hCard.defId).cardType === 'status') {
+        purged.push(hCard);
+      } else {
+        remainingHand.push(hCard);
+      }
+    }
+    if (purged.length > 0) {
+      hand = remainingHand;
+      exhaustPile.push(...purged);
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: `🍑 销毁 ${purged.length} 张污染牌!`,
+        color: '#4ade80',
+      });
+      log.push({
+        id: nextEventId(),
+        text: `🍑「${def.name}」销毁了手牌中全部 ${purged.length} 张状态污染牌！`,
+        tone: 'heal',
+      });
+    }
   }
   if (vals.sunnyBurnPerTurn) playerStatuses.sunnyBurn += vals.sunnyBurnPerTurn;
   if (vals.extraDrawPerTurn) playerStatuses.tailwindDraw += vals.extraDrawPerTurn;
@@ -765,20 +1060,28 @@ export function playCardInCombat(
 
   // Delayed Solar Beam charge (does NOT deal damage now, does NOT wake Sleep!)
   if (vals.delayedSolarBeamDmg && resolvedTargetUid) {
+    const capturedBonusPct = playerStatuses.nextAttackBonusPct ?? 0;
+    if (capturedBonusPct > 0) {
+      playerStatuses.nextAttackBonusPct = 0;
+    }
     pendingSolarBeam = {
       targetUid: resolvedTargetUid,
       baseDamage: vals.delayedSolarBeamDmg,
       cardName: `${def.name}${card.upgraded ? '+' : ''}`,
+      bonusPct: capturedBonusPct,
     };
     popups.push({
       id: nextEventId(),
       targetId: 'player',
-      text: `☀️ 蓄力日光束 (${vals.delayedSolarBeamDmg})`,
+      text:
+        capturedBonusPct > 0
+          ? `☀️ 聚气日光束 (+${capturedBonusPct}%)`
+          : `☀️ 蓄力日光束 (${vals.delayedSolarBeamDmg})`,
       color: '#fde047',
     });
     log.push({
       id: nextEventId(),
-      text: `☀️ 开始吸收日光！若下回合前未被敌人攻击，将自动发射 ${vals.delayedSolarBeamDmg} 点基础伤害的日光束！`,
+      text: `☀️ 开始吸收日光！若下回合前未被敌人攻击，将自动发射 ${vals.delayedSolarBeamDmg} 点基础伤害${capturedBonusPct > 0 ? `（含聚气 +${capturedBonusPct}%）` : ''}的日光束！`,
       tone: 'system',
     });
   }
@@ -846,18 +1149,22 @@ export function playCardInCombat(
   const poisonBonus = run.items.includes('black_sludge') ? 1 : 0;
 
   const runForDmg: RunState = { ...run, hp: nextHp };
-  const combatForDmg: CombatState = { ...combat, playerBlock, playerStatuses };
+  const combatForDmg: CombatState = { ...combat, enemies, playerBlock, playerStatuses };
   let totalHpDealtForLifesteal = 0;
+  let resolvedDirectAttack = false;
 
   for (const idx of targetIndices) {
     if (idx < 0 || !enemies[idx] || enemies[idx].hp <= 0) continue;
 
     if (vals.damage !== undefined || vals.damageEqualToBlock) {
+      resolvedDirectAttack = true;
       hitEnemyUids.push(enemies[idx].uid);
       for (let h = 0; h < hits; h++) {
         if (enemies[idx].hp <= 0) break;
         const dmg = computeCardDamage(runForDmg, combatForDmg, card, enemies[idx]);
-        const res = dealDamageToEnemy(enemies[idx], dmg, popups, log);
+        const res = dealDamageToEnemy(enemies[idx], dmg, popups, log, {
+          isDirectAttack: true,
+        });
         enemies[idx] = res.enemy;
         totalHpDealtForLifesteal += res.hpLost;
 
@@ -883,7 +1190,11 @@ export function playCardInCombat(
 
     if (enemies[idx].hp > 0) {
       if (vals.burn) {
-        const applied = vals.burn + burnBonus;
+        const applied = adjustThermalStackForThickFat(
+          enemies[idx],
+          vals.burn + burnBonus,
+          popups
+        );
         enemies[idx].statuses.burn += applied;
         popups.push({
           id: nextEventId(),
@@ -893,12 +1204,13 @@ export function playCardInCombat(
         });
       }
       if (vals.doubleBurn && enemies[idx].statuses.burn > 0) {
-        const added = enemies[idx].statuses.burn;
-        enemies[idx].statuses.burn *= 2;
+        const rawAdded = enemies[idx].statuses.burn;
+        const added = adjustThermalStackForThickFat(enemies[idx], rawAdded, popups);
+        enemies[idx].statuses.burn += added;
         popups.push({
           id: nextEventId(),
           targetId: enemies[idx].uid,
-          text: `灼烧×2 (+${added})`,
+          text: `灼烧+${added}`,
           color: '#fb923c',
         });
       }
@@ -983,6 +1295,11 @@ export function playCardInCombat(
         }
       }
     }
+  }
+
+  // Consume Focus Energy after an attack card resolves
+  if (resolvedDirectAttack && (playerStatuses.nextAttackBonusPct ?? 0) > 0) {
+    playerStatuses.nextAttackBonusPct = 0;
   }
 
   // Consume Water Pressure after Hydro Cannon fires
@@ -1082,6 +1399,31 @@ export function playCardInCombat(
     drawPile = drawn.drawPile;
     discardPile = drawn.discardPile;
     hand = drawn.hand;
+    applyOnDrawCardEffects(drawn.newlyDrawn, playerStatuses, run.items, popups, log);
+  }
+
+  // 菊子 · 耿鬼【诅咒之躯】：每当你打出 3 张牌，向弃牌堆塞入 1 张「噩梦」
+  for (let i = 0; i < enemies.length; i++) {
+    if (enemies[i].hp > 0 && enemies[i].passive?.id === 'cursed_body') {
+      const nextCount = (enemies[i].passiveCounter ?? 0) + 1;
+      if (nextCount >= 3) {
+        enemies[i].passiveCounter = 0;
+        discardPile.push(createStatusCardInstance('status_nightmare'));
+        popups.push({
+          id: nextEventId(),
+          targetId: enemies[i].uid,
+          text: '👻 诅咒之躯 +1噩梦!',
+          color: '#c084fc',
+        });
+        log.push({
+          id: nextEventId(),
+          text: `👻 ${enemies[i].name} 发动【诅咒之躯】：往你的弃牌堆塞入了 1 张「👻 噩梦」！`,
+          tone: 'damage',
+        });
+      } else {
+        enemies[i].passiveCounter = nextCount;
+      }
+    }
   }
 
   log.push({
@@ -1101,7 +1443,8 @@ export function playCardInCombat(
     combat.relayTotal,
     combat.trainerName,
     run.ascension,
-    run.items,
+    discardPile,
+    popups,
     log
   );
   enemies = relayRes.enemies;
@@ -1163,12 +1506,110 @@ export function endPlayerTurn(run: RunState): RunState {
   let playerWasHit = false;
   let pendingSolarBeam = combat.pendingSolarBeam;
   const playerStatuses: StatusEffects = { ...combat.playerStatuses };
-  let enemies = combat.enemies.map((e) => ({ ...e, statuses: { ...e.statuses } }));
-  let discardPile = [...combat.discardPile, ...combat.hand];
+  let enemies = combat.enemies.map((e) => ({
+    ...e,
+    statuses: { ...e.statuses },
+    moveCooldowns: { ...(e.moveCooldowns ?? {}) },
+  }));
+  let discardPile = [...combat.discardPile];
+  const exhaustPile = [...combat.exhaustPile];
   let drawPile = [...combat.drawPile];
   const log = [...combat.log];
   const popups: FloatingPopup[] = [];
   const hitEnemyUids: string[] = [];
+
+  // Resolve end-of-turn hand effects (Frostbite damage, Nightmare ethereal exhaust)
+  for (const hCard of combat.hand) {
+    const hDef = getCardDef(hCard.defId);
+    const hVals = getCardValues(hCard);
+
+    if (hVals.endTurnSelfDamage && nextHp > 0) {
+      let rem = hVals.endTurnSelfDamage;
+      if (playerBlock > 0) {
+        const abs = Math.min(playerBlock, rem);
+        playerBlock -= abs;
+        rem -= abs;
+      }
+      if (rem > 0) {
+        nextHp -= rem;
+        playerWasHit = true;
+        popups.push({
+          id: nextEventId(),
+          targetId: 'player',
+          text: `❄️ -${rem} 冻伤`,
+          color: '#38bdf8',
+        });
+        log.push({
+          id: nextEventId(),
+          text: `❄️ 手牌中的「${hDef.name}」未清理，造成 ${rem} 点寒冻伤害！`,
+          tone: 'damage',
+        });
+        if (nextHp <= 0 && run.items.includes('focus_sash') && !focusSashUsed) {
+          nextHp = 1;
+          playerBlock += 12;
+          focusSashUsed = true;
+          log.push({
+            id: nextEventId(),
+            text: '气势披带发动！以 1 HP 撑住致命冻伤并获得 12 点格挡！',
+            tone: 'heal',
+          });
+        } else {
+          const sitrusCheck = checkSitrusBerry(
+            nextHp,
+            run.maxHp,
+            run.items,
+            sitrusUsed,
+            popups,
+            log
+          );
+          nextHp = sitrusCheck.hp;
+          sitrusUsed = sitrusCheck.sitrusUsed;
+        }
+      } else {
+        popups.push({
+          id: nextEventId(),
+          targetId: 'player',
+          text: '❄️ 冻伤被格挡',
+          color: '#60a5fa',
+        });
+      }
+    }
+
+    if (hDef.ethereal) {
+      exhaustPile.push(hCard);
+      log.push({
+        id: nextEventId(),
+        text: `👻 手牌中的「${hDef.name}」在回合结束时自动消耗了。`,
+        tone: 'system',
+      });
+    } else {
+      discardPile.push(hCard);
+    }
+  }
+
+  if (nextHp <= 0) {
+    return {
+      ...run,
+      hp: 0,
+      screen: 'defeat',
+      combat: {
+        ...combat,
+        enemies,
+        hand: [],
+        discardPile,
+        exhaustPile,
+        playerBlock: 0,
+        focusSashUsed,
+        sitrusUsed,
+        phase: 'defeat',
+        log: log.slice(-20),
+        popups,
+        lastAnimKey: combat.lastAnimKey + 1,
+        playerAnim: 'hit',
+        hitEnemyUids,
+      },
+    };
+  }
 
   // Ingrain power heal + block at end of player turn
   if (playerStatuses.ingrain > 0) {
@@ -1212,6 +1653,16 @@ export function endPlayerTurn(run: RunState): RunState {
     if (enemy.hp <= 0) continue;
 
     enemy.block = 0;
+    // 冠军青绿 · 水箭龟【激流装甲】：每回合开始自带 10 点基础格挡
+    if (enemy.passive?.id === 'torrent_armor') {
+      enemy.block += 10;
+      popups.push({
+        id: nextEventId(),
+        targetId: enemy.uid,
+        text: '🛡️ 激流装甲 +10',
+        color: '#38bdf8',
+      });
+    }
     const move = enemy.currentMove;
 
     // 1. Check Frozen / Sleep before enemy acts!
@@ -1299,7 +1750,7 @@ export function endPlayerTurn(run: RunState): RunState {
         const hits = move.hits ?? 1;
         for (let h = 0; h < hits; h++) {
           if (nextHp <= 0) break;
-          const dmg = computeEnemyIntentDamage(enemy, playerStatuses, move, run.ascension);
+          const dmg = computeEnemyIntentDamage(enemy, playerStatuses, move, run.ascension, enemies);
           let remaining = dmg;
           if (playerBlock > 0) {
             const absorbed = Math.min(playerBlock, remaining);
@@ -1380,6 +1831,18 @@ export function endPlayerTurn(run: RunState): RunState {
       if (move.applyVulnerable) {
         playerStatuses.vulnerable += move.applyVulnerable;
       }
+      if (move.addStatusCard) {
+        const statusDef = getCardDef(move.addStatusCard.cardId);
+        for (let c = 0; c < move.addStatusCard.count; c++) {
+          discardPile.push(createStatusCardInstance(move.addStatusCard.cardId));
+        }
+        popups.push({
+          id: nextEventId(),
+          targetId: 'player',
+          text: `${statusDef.icon ?? '⚠️'} +${move.addStatusCard.count} ${statusDef.name}`,
+          color: '#f59e0b',
+        });
+      }
 
       log.push({
         id: nextEventId(),
@@ -1387,10 +1850,30 @@ export function endPlayerTurn(run: RunState): RunState {
         tone: move.damage ? 'damage' : 'system',
       });
 
+      // Constrained weighted random AI: decrement cooldowns, apply move cooldown & consecutive counter
+      const nextCooldowns: Record<string, number> = {};
+      for (const [mId, rem] of Object.entries(enemy.moveCooldowns ?? {})) {
+        if (rem > 1) nextCooldowns[mId] = rem - 1;
+      }
+      if (move.cooldown && move.cooldown > 0) {
+        nextCooldowns[move.id] = move.cooldown;
+      }
+      const nextConsecutive = enemy.lastMoveId === move.id ? (enemy.consecutiveCount ?? 0) + 1 : 1;
+      const nextTurnsActed = (enemy.turnsActed ?? 0) + 1;
+
       const enemyDef = getEnemyDef(enemy.defId);
-      const nextMoveIdx = (enemy.moveIndex + 1) % enemyDef.moves.length;
-      enemy.moveIndex = nextMoveIdx;
-      enemy.currentMove = enemyDef.moves[nextMoveIdx];
+      const picked = pickNextEnemyMove(enemyDef, {
+        turnsActed: nextTurnsActed,
+        lastMoveId: move.id,
+        consecutiveCount: nextConsecutive,
+        moveCooldowns: nextCooldowns,
+      });
+      enemy.moveCooldowns = nextCooldowns;
+      enemy.lastMoveId = move.id;
+      enemy.consecutiveCount = nextConsecutive;
+      enemy.turnsActed = nextTurnsActed;
+      enemy.moveIndex = picked.moveIndex;
+      enemy.currentMove = picked.move;
     }
 
     // 2. End-of-enemy-turn DOTs: Burn (decays -1), Poison (true dmg + escalates +1!), Leech Seed (drains!)
@@ -1503,6 +1986,7 @@ export function endPlayerTurn(run: RunState): RunState {
         enemies,
         hand: [],
         discardPile,
+        exhaustPile,
         playerBlock: 0,
         focusSashUsed,
         sitrusUsed,
@@ -1523,7 +2007,8 @@ export function endPlayerTurn(run: RunState): RunState {
     combat.relayTotal,
     combat.trainerName,
     run.ascension,
-    run.items,
+    discardPile,
+    popups,
     log
   );
   enemies = relayRes.enemies;
@@ -1544,6 +2029,7 @@ export function endPlayerTurn(run: RunState): RunState {
         enemies,
         hand: [],
         discardPile,
+        exhaustPile,
         playerBlock: 0,
         focusSashUsed,
         sitrusUsed,
@@ -1564,6 +2050,14 @@ export function endPlayerTurn(run: RunState): RunState {
   if (playerStatuses.weak > 0) playerStatuses.weak -= 1;
   if (playerStatuses.vulnerable > 0) playerStatuses.vulnerable -= 1;
   playerStatuses.tempThorns = 0;
+  playerStatuses.nextAttackBonusPct = 0;
+
+  // 阿渡 · 快龙【多重鳞片】：每回合重置，本回合首次受伤减半！
+  for (let i = 0; i < enemies.length; i++) {
+    if (enemies[i].hp > 0 && enemies[i].passive?.id === 'multiscale') {
+      enemies[i].multiscaleReady = true;
+    }
+  }
 
   // 延迟日光束自动发射（未被打断时！）
   let solarFired = false;
@@ -1582,11 +2076,18 @@ export function endPlayerTurn(run: RunState): RunState {
         (run.items.includes('miracle_seed') ? 3 : 0) +
         (run.items.includes('life_orb') ? 3 : 0) +
         ((combat.isBossFight || combat.isEliteFight) && run.items.includes('expert_belt') ? 3 : 0);
+      if (pendingSolarBeam.bonusPct && pendingSolarBeam.bonusPct > 0) {
+        dmg = Math.floor(dmg * (1 + pendingSolarBeam.bonusPct / 100));
+      }
+      if (hasAliveNoGuard(enemies)) {
+        dmg = Math.round(dmg * 1.2);
+      }
       if (playerStatuses.weak > 0) dmg = Math.floor(dmg * 0.75);
       if (enemies[targetIdx].statuses.vulnerable > 0) dmg = Math.floor(dmg * 1.5);
       dmg = Math.max(0, dmg);
 
       const beamRes = dealDamageToEnemy(enemies[targetIdx], dmg, popups, log, {
+        isDirectAttack: true,
         popupLabel: `☀️ -${dmg}!`,
         color: '#fde047',
       });
@@ -1609,7 +2110,8 @@ export function endPlayerTurn(run: RunState): RunState {
       combat.relayTotal,
       combat.trainerName,
       run.ascension,
-      run.items,
+      discardPile,
+      popups,
       log
     );
     enemies = postBeamRelay.enemies;
@@ -1636,6 +2138,7 @@ export function endPlayerTurn(run: RunState): RunState {
           enemies,
           hand: [],
           discardPile,
+          exhaustPile,
           playerBlock: 0,
           focusSashUsed,
           sitrusUsed,
@@ -1674,7 +2177,12 @@ export function endPlayerTurn(run: RunState): RunState {
   if (playerStatuses.sunnyBurn > 0) {
     for (let i = 0; i < enemies.length; i++) {
       if (enemies[i].hp > 0) {
-        enemies[i].statuses.burn += playerStatuses.sunnyBurn;
+        const applied = adjustThermalStackForThickFat(
+          enemies[i],
+          playerStatuses.sunnyBurn,
+          popups
+        );
+        enemies[i].statuses.burn += applied;
       }
     }
     log.push({
@@ -1684,11 +2192,12 @@ export function endPlayerTurn(run: RunState): RunState {
     });
   }
 
-  const nextEnergy = combat.maxEnergy + playerStatuses.nextTurnEnergy;
+  const nextEnergy = Math.max(0, combat.maxEnergy + playerStatuses.nextTurnEnergy);
   playerStatuses.nextTurnEnergy = 0;
 
   const drawCount = 5 + playerStatuses.tailwindDraw;
   const drawn = drawCards(drawPile, discardPile, [], drawCount);
+  applyOnDrawCardEffects(drawn.newlyDrawn, playerStatuses, run.items, popups, log);
 
   return {
     ...run,
@@ -1708,6 +2217,7 @@ export function endPlayerTurn(run: RunState): RunState {
       drawPile: drawn.drawPile,
       hand: drawn.hand,
       discardPile: drawn.discardPile,
+      exhaustPile,
       selectedCardUid: null,
       playedFireThisTurn: false,
       playedSkillThisTurn: false,

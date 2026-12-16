@@ -1,7 +1,7 @@
 import React from 'react';
 import { getCardDef } from '../data/cards';
 import { getCardCost } from '../engine/combatEngine';
-import { CardInstance, PokemonType } from '../types/game';
+import { CardInstance, CardRarity, CardType, PokemonType } from '../types/game';
 
 interface CardViewProps {
   card: CardInstance;
@@ -23,12 +23,25 @@ const ELEMENT_ICON: Record<PokemonType, string> = {
   poison: '☠️',
   dragon: '🐉',
   flying: '🌪️',
+  electric: '⚡',
+  rock: '🪨',
+  ghost: '👻',
+  status: '⚠️',
 };
 
-const CARD_TYPE_LABEL = {
+const CARD_TYPE_LABEL: Record<CardType, string> = {
   attack: '攻击',
   skill: '技能',
   power: '能力',
+  status: '污染',
+};
+
+const RARITY_LABEL: Record<CardRarity, string> = {
+  starter: '初始',
+  common: '普通',
+  uncommon: '罕见',
+  rare: '稀有',
+  status: '状态',
 };
 
 export const CardView: React.FC<CardViewProps> = ({
@@ -44,27 +57,36 @@ export const CardView: React.FC<CardViewProps> = ({
   const def = getCardDef(card.defId);
   const baseCost = getCardCost(card);
   const cost = effectiveCost ?? baseCost;
-  const isDiscounted = cost < baseCost;
+  const isUnplayableCard = Boolean(def.unplayable);
+  const isDiscounted = !isUnplayableCard && cost < baseCost;
   const baseDamage = (card.upgraded ? def.upgraded.damage : def.base.damage) ?? null;
 
   const archetypeBadge = def.archetypeTag ?? (def.pool.startsWith('signature:') ? '专属' : '共通');
+  const effectivePlayable = playable && !isUnplayableCard;
 
   const classes = [
     'game-card',
     `element-${def.element}`,
     `rarity-${def.rarity}`,
-    playable && canAfford ? 'playable' : 'unplayable',
+    def.pool === 'consumable' ? 'is-consumable' : '',
+    def.cardType === 'status' ? 'is-status-card' : '',
+    effectivePlayable && canAfford ? 'playable' : 'unplayable',
     selected ? 'selected' : '',
   ]
     .filter(Boolean)
     .join(' ');
 
   return (
-    <button type="button" className={classes} onClick={onClick} disabled={!playable && !onClick}>
+    <button
+      type="button"
+      className={classes}
+      onClick={onClick}
+      disabled={(!effectivePlayable || !canAfford) && !onClick}
+    >
       <div
-        className={`card-cost ${!canAfford ? 'cant-afford' : ''} ${isDiscounted ? 'discounted' : ''}`}
+        className={`card-cost ${isUnplayableCard ? 'cost-unplayable' : !canAfford ? 'cant-afford' : ''} ${isDiscounted ? 'discounted' : ''}`}
       >
-        {cost}
+        {isUnplayableCard ? '—' : cost}
       </div>
 
       <div className="card-header">
@@ -75,14 +97,13 @@ export const CardView: React.FC<CardViewProps> = ({
       </div>
 
       <div className="card-tags">
+        <span className={`card-tag rarity-pill-${def.rarity}`}>{RARITY_LABEL[def.rarity]}</span>
         <span className="card-tag">{CARD_TYPE_LABEL[def.cardType]}</span>
-        <span className={`card-tag ${def.rarity === 'rare' ? 'sig' : ''}`}>
-          {archetypeBadge}
-        </span>
+        <span className={`card-tag ${def.rarity === 'rare' ? 'sig' : ''}`}>{archetypeBadge}</span>
       </div>
 
       <div className="card-art-strip" aria-hidden="true">
-        {ELEMENT_ICON[def.element]}
+        {def.icon ?? ELEMENT_ICON[def.element]}
       </div>
 
       <div className="card-desc">{def.description(card.upgraded)}</div>
@@ -91,8 +112,7 @@ export const CardView: React.FC<CardViewProps> = ({
         <div
           className="card-live-dmg"
           style={{
-            color:
-              baseDamage === null || liveDamage >= baseDamage ? '#4ade80' : '#fca5a5',
+            color: baseDamage === null || liveDamage >= baseDamage ? '#4ade80' : '#fca5a5',
           }}
         >
           当前实伤：{liveDamage}

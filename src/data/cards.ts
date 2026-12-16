@@ -1,10 +1,13 @@
 import { CardDefinition } from '../types/game';
 
 /**
- * 牌库架构（60 张精选牌）：
+ * 牌库架构（73 张精选牌）：
  * 1. pool: 'starter'              -> 通用初始基础牌（抓、格挡）
  * 2. pool: 'type:fire' / 'water' / 'grass' -> 同属性共通牌池（未来新增同属性宝可梦直接复用！）
  * 3. pool: 'signature:charmander' / 'squirtle' / 'bulbasaur' -> 进化线专属招牌技
+ * 4. pool: 'universal'            -> 通用招式 / 技能机（三御三家均可获取，按稀有度混入技能池）
+ * 5. pool: 'consumable'           -> 树果与伤药（0费一次性消耗牌，商店/宝箱/事件获取）
+ * 6. pool: 'status'               -> 战斗内状态污染牌（战后自动消失）
  */
 export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
   // =========================================================
@@ -91,7 +94,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     pool: 'type:fire',
     element: 'fire',
     cardType: 'attack',
-    rarity: 'uncommon',
+    rarity: 'common',
     archetypeTag: '灼烧',
     cost: 1,
     target: 'all_enemies',
@@ -119,7 +122,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     pool: 'type:fire',
     element: 'fire',
     cardType: 'power',
-    rarity: 'uncommon',
+    rarity: 'rare',
     archetypeTag: '灼烧',
     cost: 1,
     target: 'self',
@@ -240,7 +243,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     pool: 'signature:charmander',
     element: 'dragon',
     cardType: 'attack',
-    rarity: 'rare',
+    rarity: 'uncommon',
     archetypeTag: '猛火',
     cost: 2,
     target: 'enemy',
@@ -512,7 +515,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     pool: 'signature:squirtle',
     element: 'water',
     cardType: 'power',
-    rarity: 'uncommon',
+    rarity: 'rare',
     archetypeTag: '水压',
     cost: 1,
     target: 'self',
@@ -589,7 +592,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     pool: 'type:water',
     element: 'ice',
     cardType: 'skill',
-    rarity: 'uncommon',
+    rarity: 'common',
     archetypeTag: '冰控',
     cost: 1,
     target: 'enemy',
@@ -771,7 +774,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     pool: 'type:grass',
     element: 'grass',
     cardType: 'attack',
-    rarity: 'uncommon',
+    rarity: 'common',
     archetypeTag: '寄生',
     cost: 1,
     target: 'enemy',
@@ -800,7 +803,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     pool: 'signature:bulbasaur',
     element: 'grass',
     cardType: 'power',
-    rarity: 'uncommon',
+    rarity: 'rare',
     archetypeTag: '寄生',
     cost: 2,
     upgradedCost: 1,
@@ -918,6 +921,224 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     upgraded: { damage: 13, hits: 2 },
     description: (u) => `对所有敌人连续造成 ${u ? 13 : 9}×2 点草系风暴伤害！`,
   },
+
+  // =========================================================
+  // 💿 通用招式 / 技能机 (6 张：三御三家共通获取)
+  // =========================================================
+  body_slam_tm: {
+    id: 'body_slam_tm',
+    name: '泰山压顶',
+    pool: 'universal',
+    element: 'normal',
+    cardType: 'attack',
+    rarity: 'common',
+    archetypeTag: '通用',
+    icon: '💥',
+    cost: 1,
+    target: 'enemy',
+    base: { damage: 10 },
+    upgraded: { damage: 14 },
+    description: (u) => `对目标造成 ${u ? 14 : 10} 点扎实直伤。`,
+  },
+  protect_tm: {
+    id: 'protect_tm',
+    name: '守住',
+    pool: 'universal',
+    element: 'normal',
+    cardType: 'skill',
+    rarity: 'common',
+    archetypeTag: '通用',
+    icon: '🛡️',
+    cost: 1,
+    target: 'self',
+    exhaust: true,
+    base: { block: 11 },
+    upgraded: { block: 15 },
+    description: (u) => `获得 ${u ? 15 : 11} 点格挡。消耗。`,
+  },
+  agility_tm: {
+    id: 'agility_tm',
+    name: '高速移动',
+    pool: 'universal',
+    element: 'normal',
+    cardType: 'skill',
+    rarity: 'common',
+    archetypeTag: '通用',
+    icon: '💨',
+    cost: 0,
+    target: 'self',
+    exhaust: true,
+    base: { draw: 1 },
+    upgraded: { draw: 2 },
+    description: (u) => `0费：抽 ${u ? 2 : 1} 张牌。消耗。`,
+  },
+  substitute_tm: {
+    id: 'substitute_tm',
+    name: '替身',
+    pool: 'universal',
+    element: 'normal',
+    cardType: 'skill',
+    rarity: 'uncommon',
+    archetypeTag: '通用',
+    icon: '🧸',
+    cost: 1,
+    target: 'self',
+    base: { selfDamage: 5, block: 15 },
+    upgraded: { selfDamage: 5, block: 20 },
+    description: (u) => `失去 5 点生命，获得 ${u ? 20 : 15} 点格挡。`,
+  },
+  focus_energy_tm: {
+    id: 'focus_energy_tm',
+    name: '聚气',
+    pool: 'universal',
+    element: 'normal',
+    cardType: 'skill',
+    rarity: 'uncommon',
+    archetypeTag: '通用',
+    icon: '🎯',
+    cost: 1,
+    target: 'self',
+    base: { nextAttackBonusPct: 50 },
+    upgraded: { nextAttackBonusPct: 75 },
+    description: (u) => `本回合你的下一张攻击牌伤害 +${u ? 75 : 50}%（对蓄力日光束同样生效）。`,
+  },
+  hyper_beam_tm: {
+    id: 'hyper_beam_tm',
+    name: '破坏光线',
+    pool: 'universal',
+    element: 'normal',
+    cardType: 'attack',
+    rarity: 'rare',
+    archetypeTag: '通用',
+    icon: '☄️',
+    cost: 2,
+    target: 'enemy',
+    base: { damage: 26, nextTurnEnergy: -1 },
+    upgraded: { damage: 34, nextTurnEnergy: -1 },
+    description: (u) => `造成 ${u ? 34 : 26} 点超高直伤，但下回合你的能量 -1（硬直 1 回合）。`,
+  },
+
+  // =========================================================
+  // 🫐 树果与伤药 (3 张：0费一次性消耗补给卡，战后恢复可用)
+  // =========================================================
+  super_potion_card: {
+    id: 'super_potion_card',
+    name: '好伤药',
+    pool: 'consumable',
+    element: 'grass',
+    cardType: 'skill',
+    rarity: 'common',
+    archetypeTag: '补给',
+    icon: '🧪',
+    cost: 0,
+    target: 'self',
+    exhaust: true,
+    base: { heal: 8 },
+    upgraded: { heal: 12 },
+    description: (u) => `0费：回复 ${u ? 12 : 8} 点生命。消耗（下场战斗恢复可用）。`,
+  },
+  leppa_berry_card: {
+    id: 'leppa_berry_card',
+    name: '苹野果',
+    pool: 'consumable',
+    element: 'water',
+    cardType: 'skill',
+    rarity: 'uncommon',
+    archetypeTag: '补给',
+    icon: '🫐',
+    cost: 0,
+    target: 'self',
+    exhaust: true,
+    base: { energyGain: 1 },
+    upgraded: { energyGain: 2 },
+    description: (u) => `0费：立刻回复 ${u ? 2 : 1} 点能量。消耗（下场战斗恢复可用）。`,
+  },
+  lum_berry_card: {
+    id: 'lum_berry_card',
+    name: '木子果',
+    pool: 'consumable',
+    element: 'grass',
+    cardType: 'skill',
+    rarity: 'uncommon',
+    archetypeTag: '补给',
+    icon: '🍑',
+    cost: 0,
+    target: 'self',
+    exhaust: true,
+    base: { cleansePlayerDebuffs: true, exhaustStatusInHand: true },
+    upgraded: { cleansePlayerDebuffs: true, exhaustStatusInHand: true, draw: 1 },
+    description: (u) =>
+      `0费：清除自身全部「虚弱/易伤」，并销毁手牌中全部状态污染牌！${u ? '抽 1 张牌。' : ''}消耗。`,
+  },
+
+  // =========================================================
+  // ⚠️ 状态污染牌 (4 张：仅本场战斗生成，战后自动消失)
+  // =========================================================
+  status_rubble: {
+    id: 'status_rubble',
+    name: '碎岩',
+    pool: 'status',
+    element: 'rock',
+    cardType: 'status',
+    rarity: 'status',
+    archetypeTag: '污染',
+    icon: '🪨',
+    cost: -1,
+    target: 'self',
+    unplayable: true,
+    base: {},
+    upgraded: {},
+    description: () => `不可打出。占据手牌位置，回合结束进入弃牌堆。`,
+  },
+  status_frostbite: {
+    id: 'status_frostbite',
+    name: '冻伤',
+    pool: 'status',
+    element: 'ice',
+    cardType: 'status',
+    rarity: 'status',
+    archetypeTag: '污染',
+    icon: '❄️',
+    cost: 1,
+    target: 'self',
+    exhaust: true,
+    base: { endTurnSelfDamage: 3 },
+    upgraded: { endTurnSelfDamage: 3 },
+    description: () => `1费消耗。若回合结束时仍留在手牌中，受到 3 点寒冻伤害。`,
+  },
+  status_nightmare: {
+    id: 'status_nightmare',
+    name: '噩梦',
+    pool: 'status',
+    element: 'ghost',
+    cardType: 'status',
+    rarity: 'status',
+    archetypeTag: '污染',
+    icon: '👻',
+    cost: -1,
+    target: 'self',
+    unplayable: true,
+    ethereal: true,
+    base: { onDrawWeak: 1 },
+    upgraded: { onDrawWeak: 1 },
+    description: () => `不可打出，虚无（回合结束自动消耗）。抽到手牌时立刻施加 1 层「虚弱」。`,
+  },
+  status_static: {
+    id: 'status_static',
+    name: '静电',
+    pool: 'status',
+    element: 'electric',
+    cardType: 'status',
+    rarity: 'status',
+    archetypeTag: '污染',
+    icon: '⚡',
+    cost: 1,
+    target: 'self',
+    exhaust: true,
+    base: {},
+    upgraded: {},
+    description: () => `1费消耗。无额外伤害，但若不花 1 费消掉将反复进弃牌堆卡手。`,
+  },
 };
 
 export function getCardDef(defId: string): CardDefinition {
@@ -930,6 +1151,16 @@ export function getCardDef(defId: string): CardDefinition {
 
 export function getCardsByPools(pools: string[], excludeStarter = true): CardDefinition[] {
   return Object.values(CARD_DEFINITIONS).filter(
-    (c) => pools.includes(c.pool) && (!excludeStarter || c.rarity !== 'starter')
+    (c) =>
+      pools.includes(c.pool) &&
+      (!excludeStarter || (c.rarity !== 'starter' && c.rarity !== 'status'))
   );
+}
+
+export function getUniversalCards(): CardDefinition[] {
+  return Object.values(CARD_DEFINITIONS).filter((c) => c.pool === 'universal');
+}
+
+export function getConsumableCards(): CardDefinition[] {
+  return Object.values(CARD_DEFINITIONS).filter((c) => c.pool === 'consumable');
 }

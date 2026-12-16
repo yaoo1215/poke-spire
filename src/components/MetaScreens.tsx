@@ -456,9 +456,14 @@ export const RewardScreen: React.FC<RewardScreenProps> = ({
 interface TreasureScreenProps {
   run: RunState;
   onClaimTreasure: (itemId?: string) => void;
+  onClaimBonusCard: () => void;
 }
 
-export const TreasureScreen: React.FC<TreasureScreenProps> = ({ run, onClaimTreasure }) => {
+export const TreasureScreen: React.FC<TreasureScreenProps> = ({
+  run,
+  onClaimTreasure,
+  onClaimBonusCard,
+}) => {
   const treasure = run.treasure!;
 
   return (
@@ -477,6 +482,27 @@ export const TreasureScreen: React.FC<TreasureScreenProps> = ({ run, onClaimTrea
           打开宝箱立刻获得 <strong style={{ color: '#facc15' }}>{treasure.gold} 金币</strong>
           {treasure.itemChoices.length > 0 ? '，并从以下携带道具中任选 1 件装备！' : '！'}
         </p>
+
+        {treasure.bonusCard && (
+          <div style={{ marginTop: 14 }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={treasure.bonusCardClaimed}
+              onClick={onClaimBonusCard}
+            >
+              <span>{treasure.bonusCard.icon ?? '🫐'}</span>
+              <span>
+                {treasure.bonusCardClaimed
+                  ? `已领取免费补给牌「${treasure.bonusCard.name}」`
+                  : `免费附赠补给牌「${treasure.bonusCard.name}」（点击加入牌组）`}
+              </span>
+            </button>
+            <div style={{ fontSize: 12, color: '#93c5fd', marginTop: 6 }}>
+              {treasure.bonusCard.description(false)}
+            </div>
+          </div>
+        )}
       </div>
 
       {treasure.itemChoices.length > 0 ? (
@@ -851,6 +877,7 @@ export const CenterScreen: React.FC<CenterScreenProps> = ({
 interface ShopScreenProps {
   run: RunState;
   onBuyCard: (index: number) => void;
+  onBuyConsumable: (index: number) => void;
   onBuyItem: (index: number) => void;
   onRemoveCard: (cardUid: string) => void;
   onLeave: () => void;
@@ -859,6 +886,7 @@ interface ShopScreenProps {
 export const ShopScreen: React.FC<ShopScreenProps> = ({
   run,
   onBuyCard,
+  onBuyConsumable,
   onBuyItem,
   onRemoveCard,
   onLeave,
@@ -890,7 +918,21 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
       </div>
 
       <div className="surface-box">
-        <h3 style={{ margin: '0 0 14px' }}>技能招式区</h3>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'baseline',
+            flexWrap: 'wrap',
+            gap: 8,
+            marginBottom: 14,
+          }}
+        >
+          <h3 style={{ margin: 0 }}>技能招式区</h3>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            固定刷新：2 普通（白）+ 1 罕见（蓝）+ 1 稀有（金）+ 1 通用技能牌
+          </span>
+        </div>
         <div className="cards-grid">
           {shop.cards.map((entry, idx) => (
             <div key={`${entry.def.id}_${idx}`} style={{ opacity: entry.sold ? 0.35 : 1 }}>
@@ -912,6 +954,48 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
           ))}
         </div>
       </div>
+
+      {shop.consumables && shop.consumables.length > 0 && (
+        <div className="surface-box">
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'baseline',
+              flexWrap: 'wrap',
+              gap: 8,
+              marginBottom: 14,
+            }}
+          >
+            <h3 style={{ margin: 0 }}>🫐 树果与伤药补给</h3>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              0费一次性消耗卡 · 廉价实用，每场战斗用完下场恢复可用
+            </span>
+          </div>
+          <div className="cards-grid">
+            {shop.consumables.map((entry, idx) => (
+              <div key={`${entry.def.id}_cons_${idx}`} style={{ opacity: entry.sold ? 0.35 : 1 }}>
+                <CardView
+                  card={createCardInstance(entry.def.id)}
+                  playable={!entry.sold}
+                  canAfford={!entry.sold && run.gold >= entry.price}
+                  priceTag={entry.sold ? undefined : entry.price}
+                  onClick={
+                    !entry.sold && run.gold >= entry.price
+                      ? () => onBuyConsumable(idx)
+                      : undefined
+                  }
+                />
+                {entry.sold && (
+                  <div style={{ textAlign: 'center', fontSize: 12, color: '#94a3b8', marginTop: 4 }}>
+                    已售罄
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="surface-box">
         <h3 style={{ margin: '0 0 14px' }}>携带道具 & 遗忘服务</h3>

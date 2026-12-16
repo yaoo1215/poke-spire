@@ -2,6 +2,7 @@ import { EnemyDefinition, TrainerEncounter } from '../types/game';
 
 /**
  * 野生宝可梦、精英首领、关都四天王（3只车轮战）、冠军青绿、隐藏Boss赤红
+ * AI 机制：带约束的权重随机 AI（weight / maxConsecutive / opener / cooldown）
  */
 export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
   // ===== Act 1 野生宝可梦 (常磐森林/月见山) =====
@@ -14,9 +15,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 14,
     goldMax: 20,
     moves: [
-      { id: 'tackle', name: '撞击', intent: 'attack', damage: 6, desc: '造成 6 点伤害' },
-      { id: 'string_shot', name: '吐丝', intent: 'attack_debuff', damage: 4, applyWeak: 1, desc: '打 4 并施加 1 层虚弱' },
-      { id: 'harden', name: '变硬', intent: 'defend', block: 7, desc: '获得 7 点格挡' },
+      { id: 'tackle', name: '撞击', intent: 'attack', damage: 6, weight: 45, maxConsecutive: 2, desc: '造成 6 点伤害' },
+      { id: 'string_shot', name: '吐丝', intent: 'attack_debuff', damage: 4, applyWeak: 1, weight: 30, maxConsecutive: 1, desc: '打 4 并施加 1 层虚弱' },
+      { id: 'harden', name: '变硬', intent: 'defend', block: 7, weight: 25, maxConsecutive: 1, desc: '获得 7 点格挡' },
     ],
   },
   weedle: {
@@ -28,8 +29,8 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 14,
     goldMax: 20,
     moves: [
-      { id: 'poison_sting', name: '毒针', intent: 'attack_debuff', damage: 5, applyVulnerable: 1, desc: '打 5 并施加 1 层易伤' },
-      { id: 'bug_bite', name: '虫咬', intent: 'attack', damage: 8, desc: '造成 8 点伤害' },
+      { id: 'poison_sting', name: '毒针', intent: 'attack_debuff', damage: 5, applyVulnerable: 1, weight: 45, maxConsecutive: 1, desc: '打 5 并施加 1 层易伤' },
+      { id: 'bug_bite', name: '虫咬', intent: 'attack', damage: 8, weight: 55, maxConsecutive: 2, desc: '造成 8 点伤害' },
     ],
   },
   pidgey: {
@@ -41,9 +42,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 16,
     goldMax: 22,
     moves: [
-      { id: 'tackle', name: '撞击', intent: 'attack', damage: 7, desc: '造成 7 点伤害' },
-      { id: 'sand_attack', name: '泼沙', intent: 'debuff', applyWeak: 2, desc: '施加 2 层虚弱' },
-      { id: 'gust', name: '起风', intent: 'attack', damage: 10, desc: '造成 10 点伤害' },
+      { id: 'tackle', name: '撞击', intent: 'attack', damage: 7, weight: 45, maxConsecutive: 2, desc: '造成 7 点伤害' },
+      { id: 'sand_attack', name: '泼沙', intent: 'debuff', applyWeak: 2, weight: 25, maxConsecutive: 1, cooldown: 1, desc: '施加 2 层虚弱' },
+      { id: 'gust', name: '起风', intent: 'attack', damage: 10, weight: 30, maxConsecutive: 1, desc: '造成 10 点伤害' },
     ],
   },
   rattata: {
@@ -55,9 +56,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 16,
     goldMax: 22,
     moves: [
-      { id: 'quick_attack', name: '电光一闪', intent: 'attack', damage: 6, desc: '造成 6 点伤害' },
-      { id: 'tail_whip', name: '摇尾巴', intent: 'attack_debuff', damage: 4, applyVulnerable: 1, desc: '打 4 并施加 1 层易伤' },
-      { id: 'hyper_fang', name: '必杀门牙', intent: 'attack', damage: 12, desc: '造成 12 点伤害' },
+      { id: 'quick_attack', name: '电光一闪', intent: 'attack', damage: 6, weight: 45, maxConsecutive: 2, desc: '造成 6 点伤害' },
+      { id: 'tail_whip', name: '摇尾巴', intent: 'attack_debuff', damage: 4, applyVulnerable: 1, weight: 30, maxConsecutive: 1, desc: '打 4 并施加 1 层易伤' },
+      { id: 'hyper_fang', name: '必杀门牙', intent: 'attack', damage: 12, weight: 25, maxConsecutive: 1, cooldown: 1, desc: '造成 12 点伤害' },
     ],
   },
   spearow: {
@@ -69,9 +70,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 16,
     goldMax: 22,
     moves: [
-      { id: 'peck', name: '啄', intent: 'attack', damage: 4, hits: 2, desc: '连续造成 4×2 伤害' },
-      { id: 'leer', name: '瞪眼', intent: 'buff_defend', strength: 2, block: 4, desc: '力量 +2，格挡 +4' },
-      { id: 'aerial', name: '猛啄', intent: 'attack', damage: 10, desc: '造成 10 点伤害' },
+      { id: 'peck', name: '啄', intent: 'attack', damage: 4, hits: 2, weight: 45, maxConsecutive: 2, desc: '连续造成 4×2 伤害' },
+      { id: 'leer', name: '瞪眼', intent: 'buff_defend', strength: 2, block: 4, weight: 25, maxConsecutive: 1, cooldown: 2, desc: '力量 +2，格挡 +4' },
+      { id: 'aerial', name: '猛啄', intent: 'attack', damage: 10, weight: 30, maxConsecutive: 1, desc: '造成 10 点伤害' },
     ],
   },
 
@@ -85,9 +86,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 20,
     goldMax: 28,
     moves: [
-      { id: 'leech_life', name: '吸血', intent: 'attack_heal', damage: 8, heal: 6, desc: '打 8 并回复 6 HP' },
-      { id: 'supersonic', name: '超音波', intent: 'attack_debuff', damage: 6, applyWeak: 1, desc: '打 6 并施加 1 层虚弱' },
-      { id: 'wing_attack', name: '翅膀攻击', intent: 'attack', damage: 13, desc: '造成 13 点伤害' },
+      { id: 'leech_life', name: '吸血', intent: 'attack_heal', damage: 8, heal: 6, weight: 35, maxConsecutive: 1, desc: '打 8 并回复 6 HP' },
+      { id: 'supersonic', name: '超音波', intent: 'attack_debuff', damage: 6, applyWeak: 1, weight: 30, maxConsecutive: 1, desc: '打 6 并施加 1 层虚弱' },
+      { id: 'wing_attack', name: '翅膀攻击', intent: 'attack', damage: 13, weight: 35, maxConsecutive: 2, desc: '造成 13 点伤害' },
     ],
   },
   sandshrew: {
@@ -99,9 +100,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 22,
     goldMax: 28,
     moves: [
-      { id: 'defense_curl', name: '变圆', intent: 'defend', block: 12, desc: '获得 12 点格挡' },
-      { id: 'fury_swipes', name: '乱抓', intent: 'attack', damage: 5, hits: 2, desc: '连续造成 5×2 伤害' },
-      { id: 'slash', name: '劈开', intent: 'attack', damage: 14, desc: '造成 14 点伤害' },
+      { id: 'defense_curl', name: '变圆', intent: 'defend', block: 12, weight: 30, maxConsecutive: 1, desc: '获得 12 点格挡' },
+      { id: 'fury_swipes', name: '乱抓', intent: 'attack', damage: 5, hits: 2, weight: 40, maxConsecutive: 2, desc: '连续造成 5×2 伤害' },
+      { id: 'slash', name: '劈开', intent: 'attack', damage: 14, weight: 30, maxConsecutive: 1, desc: '造成 14 点伤害' },
     ],
   },
   ekans: {
@@ -113,9 +114,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 22,
     goldMax: 28,
     moves: [
-      { id: 'wrap', name: '紧束', intent: 'attack_debuff', damage: 8, applyWeak: 1, desc: '打 8 并施加 1 层虚弱' },
-      { id: 'coil', name: '盘蜷', intent: 'buff_defend', strength: 2, block: 7, desc: '力量 +2，格挡 +7' },
-      { id: 'bite', name: '咬住', intent: 'attack', damage: 13, desc: '造成 13 点伤害' },
+      { id: 'wrap', name: '紧束', intent: 'attack_debuff', damage: 8, applyWeak: 1, weight: 35, maxConsecutive: 1, desc: '打 8 并施加 1 层虚弱' },
+      { id: 'coil', name: '盘蜷', intent: 'buff_defend', strength: 2, block: 7, weight: 25, maxConsecutive: 1, cooldown: 2, desc: '力量 +2，格挡 +7' },
+      { id: 'bite', name: '咬住', intent: 'attack', damage: 13, weight: 40, maxConsecutive: 2, desc: '造成 13 点伤害' },
     ],
   },
   meowth: {
@@ -127,9 +128,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 28,
     goldMax: 38,
     moves: [
-      { id: 'pay_day', name: '聚宝功', intent: 'attack', damage: 9, desc: '造成 9 点伤害（战利品更丰厚）' },
-      { id: 'fury', name: '乱抓', intent: 'attack', damage: 4, hits: 3, desc: '连续造成 4×3 伤害' },
-      { id: 'fake_out', name: '击掌奇袭', intent: 'attack_debuff', damage: 8, applyVulnerable: 1, desc: '打 8 并施加 1 层易伤' },
+      { id: 'pay_day', name: '聚宝功', intent: 'attack', damage: 9, weight: 40, maxConsecutive: 2, desc: '造成 9 点伤害（战利品更丰厚）' },
+      { id: 'fury', name: '乱抓', intent: 'attack', damage: 4, hits: 3, weight: 30, maxConsecutive: 1, desc: '连续造成 4×3 伤害' },
+      { id: 'fake_out', name: '击掌奇袭', intent: 'attack_debuff', damage: 8, applyVulnerable: 1, weight: 30, opener: true, maxConsecutive: 1, desc: '打 8 并施加 1 层易伤' },
     ],
   },
   machop: {
@@ -141,9 +142,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 22,
     goldMax: 30,
     moves: [
-      { id: 'bulk_up', name: '健美', intent: 'buff_defend', strength: 2, block: 8, desc: '力量 +2，格挡 +8' },
-      { id: 'karate_chop', name: '空手劈', intent: 'attack', damage: 12, desc: '造成 12 点伤害' },
-      { id: 'low_sweep', name: '下盘踢', intent: 'attack_debuff', damage: 10, applyWeak: 1, desc: '打 10 并施加 1 层虚弱' },
+      { id: 'bulk_up', name: '健美', intent: 'buff_defend', strength: 2, block: 8, weight: 25, opener: true, maxConsecutive: 1, cooldown: 2, desc: '力量 +2，格挡 +8' },
+      { id: 'karate_chop', name: '空手劈', intent: 'attack', damage: 12, weight: 45, maxConsecutive: 2, desc: '造成 12 点伤害' },
+      { id: 'low_sweep', name: '下盘踢', intent: 'attack_debuff', damage: 10, applyWeak: 1, weight: 30, maxConsecutive: 1, desc: '打 10 并施加 1 层虚弱' },
     ],
   },
 
@@ -157,9 +158,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 26,
     goldMax: 34,
     moves: [
-      { id: 'spite', name: '怨恨', intent: 'attack_debuff', damage: 10, applyWeak: 2, desc: '打 10 并施加 2 层虚弱' },
-      { id: 'night_shade', name: '黑夜魔影', intent: 'attack', damage: 15, desc: '造成 15 点伤害' },
-      { id: 'curse_mist', name: '诡异黑雾', intent: 'buff_defend', strength: 2, block: 10, desc: '力量 +2，格挡 +10' },
+      { id: 'spite', name: '怨恨', intent: 'attack_debuff', damage: 10, applyWeak: 2, weight: 30, maxConsecutive: 1, desc: '打 10 并施加 2 层虚弱' },
+      { id: 'night_shade', name: '黑夜魔影', intent: 'attack', damage: 15, weight: 45, maxConsecutive: 2, desc: '造成 15 点伤害' },
+      { id: 'curse_mist', name: '诡异黑雾', intent: 'buff_defend', strength: 2, block: 10, weight: 25, maxConsecutive: 1, cooldown: 2, desc: '力量 +2，格挡 +10' },
     ],
   },
   haunter: {
@@ -171,9 +172,20 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 28,
     goldMax: 36,
     moves: [
-      { id: 'shadow_punch', name: '暗影拳', intent: 'attack', damage: 14, desc: '造成 14 点伤害' },
-      { id: 'hypnosis_hex', name: '祸不单行', intent: 'attack_debuff', damage: 11, applyVulnerable: 2, desc: '打 11 并施加 2 层易伤' },
-      { id: 'dream_eater', name: '食梦', intent: 'attack_heal', damage: 13, heal: 8, desc: '打 13 并回复 8 HP' },
+      { id: 'shadow_punch', name: '暗影拳', intent: 'attack', damage: 14, weight: 45, maxConsecutive: 2, desc: '造成 14 点伤害' },
+      {
+        id: 'hypnosis_hex',
+        name: '祸不单行',
+        intent: 'attack_debuff',
+        damage: 11,
+        applyVulnerable: 1,
+        addStatusCard: { cardId: 'status_nightmare', count: 1 },
+        weight: 30,
+        maxConsecutive: 1,
+        cooldown: 1,
+        desc: '打 11、施加 1 层易伤，并往弃牌堆塞入 1 张「噩梦」',
+      },
+      { id: 'dream_eater', name: '食梦', intent: 'attack_heal', damage: 13, heal: 8, weight: 25, maxConsecutive: 1, desc: '打 13 并回复 8 HP' },
     ],
   },
   koffing: {
@@ -185,9 +197,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 26,
     goldMax: 34,
     moves: [
-      { id: 'smog', name: '浊雾', intent: 'attack_debuff', damage: 9, applyWeak: 1, desc: '打 9 并施加 1 层虚弱' },
-      { id: 'sludge', name: '污泥攻击', intent: 'attack', damage: 16, desc: '造成 16 点伤害' },
-      { id: 'haze_shell', name: '毒烟护体', intent: 'buff_defend', block: 14, thorns: 3, desc: '格挡 +14，获得 3 层反伤荆棘' },
+      { id: 'smog', name: '浊雾', intent: 'attack_debuff', damage: 9, applyWeak: 1, weight: 30, maxConsecutive: 1, desc: '打 9 并施加 1 层虚弱' },
+      { id: 'sludge', name: '污泥攻击', intent: 'attack', damage: 16, weight: 45, maxConsecutive: 2, desc: '造成 16 点伤害' },
+      { id: 'haze_shell', name: '毒烟护体', intent: 'buff_defend', block: 14, thorns: 3, weight: 25, maxConsecutive: 1, cooldown: 2, desc: '格挡 +14，获得 3 层反伤荆棘' },
     ],
   },
   graveler: {
@@ -199,9 +211,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 28,
     goldMax: 36,
     moves: [
-      { id: 'iron_def', name: '铁壁滚动', intent: 'defend', block: 16, desc: '获得 16 点格挡' },
-      { id: 'rock_blast', name: '岩石爆击', intent: 'attack', damage: 6, hits: 3, desc: '连续造成 6×3 伤害' },
-      { id: 'quake', name: '重踏', intent: 'attack', damage: 18, desc: '造成 18 点伤害' },
+      { id: 'iron_def', name: '铁壁滚动', intent: 'defend', block: 16, weight: 25, maxConsecutive: 1, desc: '获得 16 点格挡' },
+      { id: 'rock_blast', name: '岩石爆击', intent: 'attack', damage: 6, hits: 3, weight: 45, maxConsecutive: 2, desc: '连续造成 6×3 伤害' },
+      { id: 'quake', name: '重踏', intent: 'attack', damage: 18, weight: 30, maxConsecutive: 1, cooldown: 1, desc: '造成 18 点伤害' },
     ],
   },
 
@@ -215,10 +227,20 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 42,
     goldMax: 54,
     moves: [
-      { id: 'focus', name: '聚气', intent: 'buff_defend', strength: 2, block: 6, desc: '力量 +2，格挡 +6' },
-      { id: 'twineedle', name: '双针', intent: 'attack', damage: 5, hits: 2, desc: '连续造成 5×2 伤害' },
-      { id: 'fell_stinger', name: '致命针刺', intent: 'attack', damage: 13, desc: '造成 13 点伤害' },
-      { id: 'pin_missile', name: '飞弹针', intent: 'attack', damage: 4, hits: 3, desc: '连续造成 4×3 伤害' },
+      { id: 'focus', name: '聚气', intent: 'buff_defend', strength: 2, block: 6, weight: 20, opener: true, maxConsecutive: 1, cooldown: 2, desc: '力量 +2，格挡 +6' },
+      {
+        id: 'twineedle',
+        name: '双针麻痹',
+        intent: 'attack_debuff',
+        damage: 5,
+        hits: 2,
+        addStatusCard: { cardId: 'status_static', count: 1 },
+        weight: 35,
+        maxConsecutive: 1,
+        desc: '造成 5×2 伤害，并往弃牌堆塞入 1 张「静电」',
+      },
+      { id: 'fell_stinger', name: '致命针刺', intent: 'attack', damage: 13, weight: 25, maxConsecutive: 1, desc: '造成 13 点伤害' },
+      { id: 'pin_missile', name: '飞弹针', intent: 'attack', damage: 4, hits: 3, weight: 20, maxConsecutive: 2, desc: '连续造成 4×3 伤害' },
     ],
   },
   fearow: {
@@ -230,9 +252,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 42,
     goldMax: 54,
     moves: [
-      { id: 'drill_peck', name: '啄钻', intent: 'attack', damage: 12, desc: '造成 12 点伤害' },
-      { id: 'agility_wind', name: '顺风急袭', intent: 'buff_defend', strength: 2, block: 8, desc: '力量 +2，格挡 +8' },
-      { id: 'fury_attack', name: '乱击', intent: 'attack', damage: 4, hits: 3, desc: '连续造成 4×3 伤害' },
+      { id: 'drill_peck', name: '啄钻', intent: 'attack', damage: 12, weight: 40, maxConsecutive: 2, desc: '造成 12 点伤害' },
+      { id: 'agility_wind', name: '顺风急袭', intent: 'buff_defend', strength: 2, block: 8, weight: 25, opener: true, maxConsecutive: 1, cooldown: 2, desc: '力量 +2，格挡 +8' },
+      { id: 'fury_attack', name: '乱击', intent: 'attack', damage: 4, hits: 3, weight: 35, maxConsecutive: 1, desc: '连续造成 4×3 伤害' },
     ],
   },
   pidgeot_elite: {
@@ -244,10 +266,10 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 56,
     goldMax: 68,
     moves: [
-      { id: 'tailwind', name: '顺风', intent: 'buff_defend', strength: 2, block: 10, desc: '力量 +2，格挡 +10' },
-      { id: 'air_slash', name: '空气斩', intent: 'attack', damage: 14, desc: '造成 14 点伤害' },
-      { id: 'hurricane', name: '暴风', intent: 'attack_debuff', damage: 16, applyWeak: 1, desc: '打 16 并施加 1 层虚弱' },
-      { id: 'roost', name: '羽栖', intent: 'buff_defend', heal: 12, block: 10, desc: '回复 12 HP，格挡 +10' },
+      { id: 'tailwind', name: '顺风', intent: 'buff_defend', strength: 2, block: 10, weight: 20, opener: true, maxConsecutive: 1, cooldown: 2, desc: '力量 +2，格挡 +10' },
+      { id: 'air_slash', name: '空气斩', intent: 'attack', damage: 14, weight: 40, maxConsecutive: 2, desc: '造成 14 点伤害' },
+      { id: 'hurricane', name: '暴风', intent: 'attack_debuff', damage: 16, applyWeak: 1, weight: 25, maxConsecutive: 1, cooldown: 1, desc: '打 16 并施加 1 层虚弱' },
+      { id: 'roost', name: '羽栖', intent: 'buff_defend', heal: 12, block: 10, weight: 15, maxConsecutive: 1, cooldown: 2, desc: '回复 12 HP，格挡 +10' },
     ],
   },
   onix_elite: {
@@ -259,9 +281,20 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 56,
     goldMax: 68,
     moves: [
-      { id: 'rock_polish', name: '岩甲硬化', intent: 'buff_defend', block: 16, thorns: 3, desc: '格挡 +16，获得 3 层反伤' },
-      { id: 'stone_edge', name: '尖石连击', intent: 'attack', damage: 8, hits: 2, desc: '连续造成 8×2 伤害' },
-      { id: 'rock_slide', name: '岩崩重压', intent: 'attack_debuff', damage: 18, applyVulnerable: 1, desc: '打 18 并施加 1 层易伤' },
+      { id: 'rock_polish', name: '岩甲硬化', intent: 'buff_defend', block: 16, thorns: 3, weight: 25, opener: true, maxConsecutive: 1, cooldown: 2, desc: '格挡 +16，获得 3 层反伤' },
+      { id: 'stone_edge', name: '尖石连击', intent: 'attack', damage: 8, hits: 2, weight: 45, maxConsecutive: 2, desc: '连续造成 8×2 伤害' },
+      {
+        id: 'rock_slide',
+        name: '岩崩重压',
+        intent: 'attack_debuff',
+        damage: 18,
+        applyVulnerable: 1,
+        addStatusCard: { cardId: 'status_rubble', count: 2 },
+        weight: 30,
+        maxConsecutive: 1,
+        cooldown: 1,
+        desc: '打 18、施加 1 层易伤，并往弃牌堆塞入 2 张「碎岩」',
+      },
     ],
   },
   golem_elite: {
@@ -273,9 +306,19 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 68,
     goldMax: 84,
     moves: [
-      { id: 'heavy_shell', name: '重岩壁垒', intent: 'buff_defend', block: 20, thorns: 4, desc: '格挡 +20，反伤 +4' },
-      { id: 'double_edge', name: '舍身冲撞', intent: 'attack', damage: 22, desc: '造成 22 点重击伤害' },
-      { id: 'stone_barrage', name: '岩碎风暴', intent: 'attack', damage: 9, hits: 2, desc: '连续造成 9×2 伤害' },
+      { id: 'heavy_shell', name: '重岩壁垒', intent: 'buff_defend', block: 20, thorns: 4, weight: 25, opener: true, maxConsecutive: 1, cooldown: 2, desc: '格挡 +20，反伤 +4' },
+      { id: 'double_edge', name: '舍身冲撞', intent: 'attack', damage: 22, weight: 35, maxConsecutive: 1, cooldown: 1, desc: '造成 22 点重击伤害' },
+      {
+        id: 'stone_barrage',
+        name: '岩碎风暴',
+        intent: 'attack_debuff',
+        damage: 9,
+        hits: 2,
+        addStatusCard: { cardId: 'status_rubble', count: 2 },
+        weight: 40,
+        maxConsecutive: 1,
+        desc: '连续造成 9×2 伤害，并往弃牌堆塞入 2 张「碎岩」',
+      },
     ],
   },
   scyther_elite: {
@@ -287,9 +330,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 68,
     goldMax: 84,
     moves: [
-      { id: 'swords_dance', name: '剑舞', intent: 'buff', strength: 3, desc: '力量 +3！' },
-      { id: 'x_scissor', name: '十字剪', intent: 'attack', damage: 9, hits: 2, desc: '连续造成 9×2 伤害' },
-      { id: 'night_slash', name: '暗袭要害', intent: 'attack_debuff', damage: 17, applyVulnerable: 1, desc: '打 17 并施加 1 层易伤' },
+      { id: 'swords_dance', name: '剑舞', intent: 'buff', strength: 3, weight: 25, opener: true, maxConsecutive: 1, cooldown: 2, desc: '力量 +3！' },
+      { id: 'x_scissor', name: '十字剪', intent: 'attack', damage: 9, hits: 2, weight: 45, maxConsecutive: 2, desc: '连续造成 9×2 伤害' },
+      { id: 'night_slash', name: '暗袭要害', intent: 'attack_debuff', damage: 17, applyVulnerable: 1, weight: 30, maxConsecutive: 1, cooldown: 1, desc: '打 17 并施加 1 层易伤' },
     ],
   },
 
@@ -303,9 +346,19 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 0,
     goldMax: 0,
     moves: [
-      { id: 'aurora_beam', name: '极光束', intent: 'attack_debuff', damage: 8, applyWeak: 1, desc: '打 8 并施加 1 层虚弱' },
-      { id: 'rest_ice', name: '冰霜休眠', intent: 'buff_defend', heal: 8, block: 10, desc: '回 8 HP，格挡 +10' },
-      { id: 'ice_shard', name: '冰砾连射', intent: 'attack', damage: 5, hits: 2, desc: '连续造成 5×2 伤害' },
+      {
+        id: 'aurora_beam',
+        name: '极光束',
+        intent: 'attack_debuff',
+        damage: 8,
+        applyWeak: 1,
+        addStatusCard: { cardId: 'status_frostbite', count: 1 },
+        weight: 35,
+        maxConsecutive: 1,
+        desc: '打 8、施加 1 层虚弱，并往弃牌堆塞入 1 张「冻伤」',
+      },
+      { id: 'rest_ice', name: '冰霜休眠', intent: 'buff_defend', heal: 8, block: 10, weight: 25, maxConsecutive: 1, cooldown: 2, desc: '回 8 HP，格挡 +10' },
+      { id: 'ice_shard', name: '冰砾连射', intent: 'attack', damage: 5, hits: 2, weight: 40, maxConsecutive: 2, desc: '连续造成 5×2 伤害' },
     ],
   },
   lorelei_cloyster: {
@@ -316,10 +369,16 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     maxHp: 44,
     goldMin: 0,
     goldMax: 0,
+    passive: {
+      id: 'shell_armor',
+      name: '坚硬外壳',
+      icon: '🐚',
+      desc: '单次攻击最多受到 18 点伤害（多段攻击 / 灼烧 / 剧毒可有效克制）',
+    },
     moves: [
-      { id: 'iron_shell', name: '铁壳尖刺', intent: 'buff_defend', block: 14, thorns: 3, desc: '格挡 +14，获得 3 层反伤' },
-      { id: 'icicle_spear', name: '冰锥连击', intent: 'attack', damage: 4, hits: 3, desc: '连续造成 4×3 伤害' },
-      { id: 'clamp', name: '贝壳夹击', intent: 'attack', damage: 11, desc: '造成 11 点伤害' },
+      { id: 'iron_shell', name: '铁壳尖刺', intent: 'buff_defend', block: 14, thorns: 3, weight: 25, opener: true, maxConsecutive: 1, cooldown: 2, desc: '格挡 +14，获得 3 层反伤' },
+      { id: 'icicle_spear', name: '冰锥连击', intent: 'attack', damage: 4, hits: 3, weight: 40, maxConsecutive: 2, desc: '连续造成 4×3 伤害' },
+      { id: 'clamp', name: '贝壳夹击', intent: 'attack', damage: 11, weight: 35, maxConsecutive: 2, desc: '造成 11 点伤害' },
     ],
   },
   lorelei_lapras: {
@@ -331,9 +390,29 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 0,
     goldMax: 0,
     moves: [
-      { id: 'ice_beam', name: '急冻光线', intent: 'attack_debuff', damage: 12, applyWeak: 1, desc: '打 12 并施加 1 层虚弱' },
-      { id: 'mist_veil', name: '极光幕', intent: 'buff_defend', strength: 2, block: 12, desc: '力量 +2，格挡 +12' },
-      { id: 'blizzard', name: '暴风雪', intent: 'attack', damage: 16, desc: '造成 16 点重击伤害' },
+      {
+        id: 'ice_beam',
+        name: '急冻光线',
+        intent: 'attack_debuff',
+        damage: 12,
+        applyWeak: 1,
+        addStatusCard: { cardId: 'status_frostbite', count: 1 },
+        weight: 45,
+        maxConsecutive: 2,
+        desc: '打 12、施加 1 层虚弱，并塞入 1 张「冻伤」',
+      },
+      { id: 'mist_veil', name: '极光幕', intent: 'buff_defend', strength: 2, block: 12, weight: 25, maxConsecutive: 1, cooldown: 2, desc: '力量 +2，格挡 +12' },
+      {
+        id: 'blizzard',
+        name: '暴风雪',
+        intent: 'attack_debuff',
+        damage: 16,
+        addStatusCard: { cardId: 'status_frostbite', count: 2 },
+        weight: 30,
+        maxConsecutive: 1,
+        cooldown: 2,
+        desc: '造成 16 点重击，并往弃牌堆塞入 2 张「冻伤」',
+      },
     ],
   },
 
@@ -347,9 +426,20 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 0,
     goldMax: 0,
     moves: [
-      { id: 'rock_armor', name: '岩甲蓄力', intent: 'buff_defend', block: 16, strength: 1, desc: '格挡 +16，力量 +1' },
-      { id: 'slam', name: '摔打', intent: 'attack', damage: 14, desc: '造成 14 点伤害' },
-      { id: 'rock_tomb', name: '岩石封锁', intent: 'attack_debuff', damage: 11, applyWeak: 2, desc: '打 11 并施加 2 层虚弱' },
+      { id: 'rock_armor', name: '岩甲蓄力', intent: 'buff_defend', block: 16, strength: 1, weight: 25, opener: true, maxConsecutive: 1, cooldown: 2, desc: '格挡 +16，力量 +1' },
+      { id: 'slam', name: '摔打', intent: 'attack', damage: 14, weight: 45, maxConsecutive: 2, desc: '造成 14 点伤害' },
+      {
+        id: 'rock_tomb',
+        name: '岩石封锁',
+        intent: 'attack_debuff',
+        damage: 11,
+        applyWeak: 2,
+        addStatusCard: { cardId: 'status_rubble', count: 2 },
+        weight: 30,
+        maxConsecutive: 1,
+        cooldown: 1,
+        desc: '打 11、施加 2 层虚弱，并塞入 2 张「碎岩」',
+      },
     ],
   },
   bruno_hitmonchan: {
@@ -361,9 +451,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 0,
     goldMax: 0,
     moves: [
-      { id: 'mach_combo', name: '音速连拳', intent: 'attack', damage: 5, hits: 3, desc: '连续造成 5×3 伤害' },
-      { id: 'counter_stance', name: '双倍奉还架势', intent: 'buff_defend', block: 12, thorns: 4, desc: '格挡 +12，反伤 +4' },
-      { id: 'sky_uppercut', name: '冲天拳', intent: 'attack', damage: 17, desc: '造成 17 点伤害' },
+      { id: 'mach_combo', name: '音速连拳', intent: 'attack', damage: 5, hits: 3, weight: 45, maxConsecutive: 2, desc: '连续造成 5×3 伤害' },
+      { id: 'counter_stance', name: '双倍奉还架势', intent: 'buff_defend', block: 12, thorns: 4, weight: 25, maxConsecutive: 1, cooldown: 2, desc: '格挡 +12，反伤 +4' },
+      { id: 'sky_uppercut', name: '冲天拳', intent: 'attack', damage: 17, weight: 30, maxConsecutive: 1, cooldown: 1, desc: '造成 17 点伤害' },
     ],
   },
   bruno_machamp: {
@@ -374,10 +464,27 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     maxHp: 82,
     goldMin: 0,
     goldMax: 0,
+    passive: {
+      id: 'no_guard',
+      name: '无防守',
+      icon: '💥',
+      desc: '双方所有攻击伤害 +20%；登场时向你的弃牌堆塞入 2 张「碎岩」',
+    },
     moves: [
-      { id: 'bulk_up', name: '四臂健美', intent: 'buff_defend', strength: 3, block: 10, desc: '力量 +3，格挡 +10' },
-      { id: 'cross_chop', name: '十字劈', intent: 'attack', damage: 10, hits: 2, desc: '连续造成 10×2 伤害' },
-      { id: 'dynamic_punch', name: '爆裂拳', intent: 'attack_debuff', damage: 20, applyVulnerable: 2, desc: '打 20 并施加 2 层易伤' },
+      { id: 'bulk_up', name: '四臂健美', intent: 'buff_defend', strength: 3, block: 10, weight: 25, opener: true, maxConsecutive: 1, cooldown: 2, desc: '力量 +3，格挡 +10' },
+      { id: 'cross_chop', name: '十字劈', intent: 'attack', damage: 10, hits: 2, weight: 45, maxConsecutive: 2, desc: '连续造成 10×2 伤害' },
+      {
+        id: 'dynamic_punch',
+        name: '爆裂拳',
+        intent: 'attack_debuff',
+        damage: 20,
+        applyVulnerable: 2,
+        addStatusCard: { cardId: 'status_rubble', count: 1 },
+        weight: 30,
+        maxConsecutive: 1,
+        cooldown: 2,
+        desc: '打 20、施加 2 层易伤，并塞入 1 张「碎岩」',
+      },
     ],
   },
 
@@ -391,9 +498,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 0,
     goldMax: 0,
     moves: [
-      { id: 'leech_fang', name: '剧毒吸血', intent: 'attack_heal', damage: 13, heal: 10, desc: '打 13 并回复 10 HP' },
-      { id: 'confuse_wing', name: '奇异之光', intent: 'attack_debuff', damage: 10, applyWeak: 2, desc: '打 10 并施加 2 层虚弱' },
-      { id: 'air_cutter', name: '空气利刃', intent: 'attack', damage: 9, hits: 2, desc: '连续造成 9×2 伤害' },
+      { id: 'leech_fang', name: '剧毒吸血', intent: 'attack_heal', damage: 13, heal: 10, weight: 30, maxConsecutive: 1, desc: '打 13 并回复 10 HP' },
+      { id: 'confuse_wing', name: '奇异之光', intent: 'attack_debuff', damage: 10, applyWeak: 2, weight: 30, maxConsecutive: 1, cooldown: 1, desc: '打 10 并施加 2 层虚弱' },
+      { id: 'air_cutter', name: '空气利刃', intent: 'attack', damage: 9, hits: 2, weight: 40, maxConsecutive: 2, desc: '连续造成 9×2 伤害' },
     ],
   },
   agatha_arbok: {
@@ -405,9 +512,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 0,
     goldMax: 0,
     moves: [
-      { id: 'glare_coil', name: '蛇瞪盘蜷', intent: 'buff_defend', strength: 3, block: 12, desc: '力量 +3，格挡 +12' },
-      { id: 'gunk_shot', name: '垃圾射击', intent: 'attack_debuff', damage: 18, applyVulnerable: 2, desc: '打 18 并施加 2 层易伤' },
-      { id: 'crunch', name: '咬碎', intent: 'attack', damage: 21, desc: '造成 21 点伤害' },
+      { id: 'glare_coil', name: '蛇瞪盘蜷', intent: 'buff_defend', strength: 3, block: 12, weight: 25, opener: true, maxConsecutive: 1, cooldown: 2, desc: '力量 +3，格挡 +12' },
+      { id: 'gunk_shot', name: '垃圾射击', intent: 'attack_debuff', damage: 18, applyVulnerable: 2, weight: 35, maxConsecutive: 1, cooldown: 1, desc: '打 18 并施加 2 层易伤' },
+      { id: 'crunch', name: '咬碎', intent: 'attack', damage: 21, weight: 40, maxConsecutive: 2, desc: '造成 21 点伤害' },
     ],
   },
   agatha_gengar: {
@@ -418,10 +525,26 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     maxHp: 96,
     goldMin: 0,
     goldMax: 0,
+    passive: {
+      id: 'cursed_body',
+      name: '诅咒之躯',
+      icon: '👻',
+      desc: '每当你打出 3 张牌，向你的弃牌堆塞入 1 张「噩梦」',
+    },
     moves: [
-      { id: 'shadow_ball', name: '暗影球', intent: 'attack_debuff', damage: 16, applyVulnerable: 1, desc: '打 16 并施加 1 层易伤' },
-      { id: 'nightmare', name: '暗影分身', intent: 'buff_defend', strength: 3, block: 16, desc: '力量 +3，格挡 +16' },
-      { id: 'dark_pulse', name: '幽冥连噬', intent: 'attack_heal', damage: 11, hits: 2, heal: 10, desc: '连续造成 11×2 伤害并回 10 血' },
+      {
+        id: 'shadow_ball',
+        name: '暗影球',
+        intent: 'attack_debuff',
+        damage: 16,
+        applyVulnerable: 1,
+        addStatusCard: { cardId: 'status_nightmare', count: 1 },
+        weight: 40,
+        maxConsecutive: 1,
+        desc: '打 16、施加 1 层易伤，并塞入 1 张「噩梦」',
+      },
+      { id: 'nightmare', name: '暗影分身', intent: 'buff_defend', strength: 3, block: 16, weight: 25, maxConsecutive: 1, cooldown: 2, desc: '力量 +3，格挡 +16' },
+      { id: 'dark_pulse', name: '幽冥连噬', intent: 'attack_heal', damage: 11, hits: 2, heal: 10, weight: 35, maxConsecutive: 2, desc: '连续造成 11×2 伤害并回 10 血' },
     ],
   },
 
@@ -435,9 +558,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 0,
     goldMax: 0,
     moves: [
-      { id: 'dd_gyara', name: '龙之舞', intent: 'buff_defend', strength: 3, block: 12, desc: '力量 +3，格挡 +12' },
-      { id: 'waterfall', name: '攀瀑', intent: 'attack', damage: 20, desc: '造成 20 点伤害' },
-      { id: 'thrash', name: '大闹一番', intent: 'attack', damage: 11, hits: 2, desc: '连续造成 11×2 伤害' },
+      { id: 'dd_gyara', name: '龙之舞', intent: 'buff_defend', strength: 3, block: 12, weight: 25, opener: true, maxConsecutive: 1, cooldown: 2, desc: '力量 +3，格挡 +12' },
+      { id: 'waterfall', name: '攀瀑', intent: 'attack', damage: 20, weight: 40, maxConsecutive: 2, desc: '造成 20 点伤害' },
+      { id: 'thrash', name: '大闹一番', intent: 'attack', damage: 11, hits: 2, weight: 35, maxConsecutive: 1, desc: '连续造成 11×2 伤害' },
     ],
   },
   lance_aerodactyl: {
@@ -449,9 +572,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 0,
     goldMax: 0,
     moves: [
-      { id: 'sky_drop', name: '太古突袭', intent: 'attack', damage: 8, hits: 3, desc: '连续造成 8×3 伤害' },
-      { id: 'ancient_power', name: '原始之力', intent: 'buff_defend', strength: 3, block: 14, desc: '力量 +3，格挡 +14' },
-      { id: 'hyper_beam', name: '破坏光线', intent: 'attack_debuff', damage: 26, applyVulnerable: 1, desc: '打 26 并施加 1 层易伤' },
+      { id: 'sky_drop', name: '太古突袭', intent: 'attack', damage: 8, hits: 3, weight: 45, maxConsecutive: 2, desc: '连续造成 8×3 伤害' },
+      { id: 'ancient_power', name: '原始之力', intent: 'buff_defend', strength: 3, block: 14, weight: 25, maxConsecutive: 1, cooldown: 2, desc: '力量 +3，格挡 +14' },
+      { id: 'hyper_beam', name: '破坏光线', intent: 'attack_debuff', damage: 26, applyVulnerable: 1, weight: 30, maxConsecutive: 1, cooldown: 2, desc: '打 26 并施加 1 层易伤' },
     ],
   },
   lance_dragonite: {
@@ -462,11 +585,17 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     maxHp: 124,
     goldMin: 0,
     goldMax: 0,
+    passive: {
+      id: 'multiscale',
+      name: '多重鳞片',
+      icon: '🐉',
+      desc: '每回合受到的第 1 次伤害减半！（先用小伤害破鳞片，再交爆发技！）',
+    },
     moves: [
-      { id: 'multiscale', name: '多重鳞片', intent: 'buff_defend', block: 22, strength: 2, desc: '格挡 +22，力量 +2' },
-      { id: 'outrage_lance', name: '苍龙逆鳞', intent: 'attack', damage: 12, hits: 2, desc: '连续造成 12×2 伤害' },
-      { id: 'draco_meteor', name: '流星群', intent: 'attack', damage: 28, desc: '造成 28 点毁灭伤害' },
-      { id: 'roost_lance', name: '龙翼羽栖', intent: 'buff_defend', heal: 18, block: 16, desc: '回 18 HP，格挡 +16' },
+      { id: 'multiscale', name: '龙鳞护体', intent: 'buff_defend', block: 22, strength: 2, weight: 20, opener: true, maxConsecutive: 1, cooldown: 2, desc: '格挡 +22，力量 +2' },
+      { id: 'outrage_lance', name: '苍龙逆鳞', intent: 'attack', damage: 12, hits: 2, weight: 40, maxConsecutive: 2, desc: '连续造成 12×2 伤害' },
+      { id: 'draco_meteor', name: '流星群', intent: 'attack', damage: 28, weight: 25, maxConsecutive: 1, cooldown: 2, desc: '造成 28 点毁灭伤害' },
+      { id: 'roost_lance', name: '龙翼羽栖', intent: 'buff_defend', heal: 18, block: 16, weight: 15, maxConsecutive: 1, cooldown: 2, desc: '回 18 HP，格挡 +16' },
     ],
   },
 
@@ -480,9 +609,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 0,
     goldMax: 0,
     moves: [
-      { id: 'blue_wind', name: '冠军顺风', intent: 'buff_defend', strength: 3, block: 14, desc: '力量 +3，格挡 +14' },
-      { id: 'sky_attack', name: '神鸟猛击', intent: 'attack', damage: 24, desc: '造成 24 点伤害' },
-      { id: 'feather_dance', name: '羽毛舞', intent: 'attack_debuff', damage: 14, applyWeak: 2, desc: '打 14 并施加 2 层虚弱' },
+      { id: 'blue_wind', name: '冠军顺风', intent: 'buff_defend', strength: 3, block: 14, weight: 25, opener: true, maxConsecutive: 1, cooldown: 2, desc: '力量 +3，格挡 +14' },
+      { id: 'sky_attack', name: '神鸟猛击', intent: 'attack', damage: 24, weight: 40, maxConsecutive: 1, cooldown: 1, desc: '造成 24 点伤害' },
+      { id: 'feather_dance', name: '羽毛舞', intent: 'attack_debuff', damage: 14, applyWeak: 2, weight: 35, maxConsecutive: 2, desc: '打 14 并施加 2 层虚弱' },
     ],
   },
   blue_arcanine: {
@@ -494,9 +623,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 0,
     goldMax: 0,
     moves: [
-      { id: 'extreme_speed', name: '神速连击', intent: 'attack', damage: 10, hits: 2, desc: '连续造成 10×2 伤害' },
-      { id: 'howl_flame', name: '烈焰咆哮', intent: 'buff_defend', strength: 3, block: 12, desc: '力量 +3，格挡 +12' },
-      { id: 'flare_charge', name: '闪焰猛撞', intent: 'attack_debuff', damage: 25, applyVulnerable: 2, desc: '打 25 并施加 2 层易伤' },
+      { id: 'extreme_speed', name: '神速连击', intent: 'attack', damage: 10, hits: 2, weight: 45, maxConsecutive: 2, desc: '连续造成 10×2 伤害' },
+      { id: 'howl_flame', name: '烈焰咆哮', intent: 'buff_defend', strength: 3, block: 12, weight: 25, maxConsecutive: 1, cooldown: 2, desc: '力量 +3，格挡 +12' },
+      { id: 'flare_charge', name: '闪焰猛撞', intent: 'attack_debuff', damage: 25, applyVulnerable: 2, weight: 30, maxConsecutive: 1, cooldown: 1, desc: '打 25 并施加 2 层易伤' },
     ],
   },
   blue_blastoise: {
@@ -507,11 +636,17 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     maxHp: 138,
     goldMin: 0,
     goldMax: 0,
+    passive: {
+      id: 'torrent_armor',
+      name: '激流装甲',
+      icon: '🛡️',
+      desc: '每回合开始自带 10 点基础格挡',
+    },
     moves: [
-      { id: 'iron_fortress', name: '铁甲要塞', intent: 'buff_defend', block: 26, thorns: 4, desc: '格挡 +26，反伤 +4' },
-      { id: 'hydro_pump', name: '加农水炮', intent: 'attack', damage: 28, desc: '造成 28 点水炮重击' },
-      { id: 'rapid_spin', name: '高速旋转', intent: 'attack', damage: 11, hits: 2, desc: '连续造成 11×2 伤害' },
-      { id: 'rain_shield', name: '激流壁垒', intent: 'buff_defend', heal: 16, block: 20, strength: 2, desc: '回 16 HP，格挡 +20，力量 +2' },
+      { id: 'iron_fortress', name: '铁甲要塞', intent: 'buff_defend', block: 26, thorns: 4, weight: 20, maxConsecutive: 1, cooldown: 2, desc: '格挡 +26，反伤 +4' },
+      { id: 'hydro_pump', name: '加农水炮', intent: 'attack', damage: 28, weight: 25, maxConsecutive: 1, cooldown: 2, desc: '造成 28 点水炮重击' },
+      { id: 'rapid_spin', name: '高速旋转', intent: 'attack', damage: 11, hits: 2, weight: 40, maxConsecutive: 2, desc: '连续造成 11×2 伤害' },
+      { id: 'rain_shield', name: '激流壁垒', intent: 'buff_defend', heal: 16, block: 20, strength: 2, weight: 15, maxConsecutive: 1, cooldown: 2, desc: '回 16 HP，格挡 +20，力量 +2' },
     ],
   },
 
@@ -525,9 +660,21 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 0,
     goldMax: 0,
     moves: [
-      { id: 'volt_tackle', name: '伏特攻击', intent: 'attack', damage: 25, desc: '造成 25 点极速电击' },
-      { id: 'thunder_wave', name: '十万伏特', intent: 'attack_debuff', damage: 17, applyVulnerable: 2, desc: '打 17 并施加 2 层易伤' },
-      { id: 'light_ball', name: '电气球爆发', intent: 'attack', damage: 9, hits: 3, desc: '连续造成 9×3 伤害' },
+      { id: 'volt_tackle', name: '伏特攻击', intent: 'attack', damage: 25, weight: 30, maxConsecutive: 1, cooldown: 1, desc: '造成 25 点极速电击' },
+      {
+        id: 'thunder_wave',
+        name: '十万伏特',
+        intent: 'attack_debuff',
+        damage: 17,
+        applyVulnerable: 2,
+        addStatusCard: { cardId: 'status_static', count: 2 },
+        weight: 35,
+        opener: true,
+        maxConsecutive: 1,
+        cooldown: 1,
+        desc: '打 17、施加 2 层易伤，并往弃牌堆塞入 2 张「静电」',
+      },
+      { id: 'light_ball', name: '电气球爆发', intent: 'attack', damage: 9, hits: 3, weight: 35, maxConsecutive: 2, desc: '连续造成 9×3 伤害' },
     ],
   },
   red_snorlax: {
@@ -538,10 +685,16 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     maxHp: 162,
     goldMin: 0,
     goldMax: 0,
+    passive: {
+      id: 'thick_fat',
+      name: '厚脂肪',
+      icon: '❄️🔥',
+      desc: '受到的「灼烧」与「寒霜」叠加量减半（必须靠直伤爆发、剧毒或催眠日光束破防）',
+    },
     moves: [
-      { id: 'belly_rest', name: '贪吃蓄力', intent: 'buff_defend', strength: 4, block: 22, heal: 16, desc: '力量 +4，格挡 +22，回 16 血' },
-      { id: 'giga_impact', name: '终极冲击', intent: 'attack', damage: 29, desc: '造成 29 点毁天灭地重击！' },
-      { id: 'body_slam', name: '泰山压顶', intent: 'attack_debuff', damage: 20, applyWeak: 2, desc: '打 20 并施加 2 层虚弱' },
+      { id: 'belly_rest', name: '贪吃蓄力', intent: 'buff_defend', strength: 4, block: 22, heal: 16, weight: 25, opener: true, maxConsecutive: 1, cooldown: 2, desc: '力量 +4，格挡 +22，回 16 血' },
+      { id: 'giga_impact', name: '终极冲击', intent: 'attack', damage: 29, weight: 30, maxConsecutive: 1, cooldown: 2, desc: '造成 29 点毁天灭地重击！' },
+      { id: 'body_slam', name: '泰山压顶', intent: 'attack_debuff', damage: 20, applyWeak: 2, weight: 45, maxConsecutive: 2, desc: '打 20 并施加 2 层虚弱' },
     ],
   },
   red_venusaur: {
@@ -553,9 +706,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMin: 0,
     goldMax: 0,
     moves: [
-      { id: 'frenzy_plant', name: '疯狂植物', intent: 'attack', damage: 13, hits: 2, desc: '连续造成 13×2 伤害' },
-      { id: 'synthesis_red', name: '光合荆棘', intent: 'buff_defend', heal: 20, block: 22, thorns: 5, desc: '回 20 HP，格挡 +22，反伤 +5' },
-      { id: 'solar_beam', name: '日光束', intent: 'attack_debuff', damage: 28, applyVulnerable: 2, desc: '打 28 并施加 2 层易伤' },
+      { id: 'frenzy_plant', name: '疯狂植物', intent: 'attack', damage: 13, hits: 2, weight: 45, maxConsecutive: 2, desc: '连续造成 13×2 伤害' },
+      { id: 'synthesis_red', name: '光合荆棘', intent: 'buff_defend', heal: 20, block: 22, thorns: 5, weight: 25, maxConsecutive: 1, cooldown: 2, desc: '回 20 HP，格挡 +22，反伤 +5' },
+      { id: 'solar_beam', name: '日光束', intent: 'attack_debuff', damage: 28, applyVulnerable: 2, weight: 30, maxConsecutive: 1, cooldown: 2, desc: '打 28 并施加 2 层易伤' },
     ],
   },
 };

@@ -159,6 +159,7 @@ export const App: React.FC = () => {
       return {
         ...prev,
         hp: nextHp,
+        rarePityOffset: reward.nextRarePityOffset ?? prev.rarePityOffset ?? 0,
         screen: 'reward',
         reward,
       };
@@ -326,6 +327,19 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  const handleClaimTreasureBonusCard = useCallback(() => {
+    setRun((prev) => {
+      if (!prev.treasure || !prev.treasure.bonusCard || prev.treasure.bonusCardClaimed) {
+        return prev;
+      }
+      return {
+        ...prev,
+        deck: [...prev.deck, createCardInstance(prev.treasure.bonusCard.id)],
+        treasure: { ...prev.treasure, bonusCardClaimed: true },
+      };
+    });
+  }, []);
+
   const handleEventChoose = useCallback((choiceId: string) => {
     setRun((prev) => resolveEventChoice(prev, choiceId));
   }, []);
@@ -379,6 +393,23 @@ export const App: React.FC = () => {
         gold: prev.gold - entry.price,
         deck: [...prev.deck, createCardInstance(entry.def.id)],
         shop: { ...prev.shop, cards: nextCards },
+      };
+    });
+  }, []);
+
+  const handleShopBuyConsumable = useCallback((index: number) => {
+    setRun((prev) => {
+      if (!prev.shop || !prev.shop.consumables) return prev;
+      const entry = prev.shop.consumables[index];
+      if (!entry || entry.sold || prev.gold < entry.price) return prev;
+      const nextConsumables = prev.shop.consumables.map((c, i) =>
+        i === index ? { ...c, sold: true } : c
+      );
+      return {
+        ...prev,
+        gold: prev.gold - entry.price,
+        deck: [...prev.deck, createCardInstance(entry.def.id)],
+        shop: { ...prev.shop, consumables: nextConsumables },
       };
     });
   }, []);
@@ -474,7 +505,11 @@ export const App: React.FC = () => {
       )}
 
       {run.screen === 'treasure' && run.treasure && (
-        <TreasureScreen run={run} onClaimTreasure={handleClaimTreasure} />
+        <TreasureScreen
+          run={run}
+          onClaimTreasure={handleClaimTreasure}
+          onClaimBonusCard={handleClaimTreasureBonusCard}
+        />
       )}
 
       {run.screen === 'event' && run.activeEvent && (
@@ -510,6 +545,7 @@ export const App: React.FC = () => {
         <ShopScreen
           run={run}
           onBuyCard={handleShopBuyCard}
+          onBuyConsumable={handleShopBuyConsumable}
           onBuyItem={handleShopBuyItem}
           onRemoveCard={handleShopRemoveCard}
           onLeave={handleLeaveShop}

@@ -85,7 +85,10 @@ export function loadSavedRun(): RunState | null {
     if (!parsed || !parsed.deck || !parsed.map || parsed.screen === 'title' || !parsed.act) {
       return null;
     }
-    return parsed;
+    return {
+      ...parsed,
+      rarePityOffset: typeof parsed.rarePityOffset === 'number' ? parsed.rarePityOffset : 0,
+    };
   } catch {
     return null;
   }

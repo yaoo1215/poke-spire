@@ -46,5 +46,6 @@ export function createEmptyStatuses(): StatusEffects {
     ingrain: 0,
     sleep: 0,
     nextTurnEnergy: 0,
+    nextAttackBonusPct: 0,
   };
 }

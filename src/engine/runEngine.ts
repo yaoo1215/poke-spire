@@ -1,10 +1,11 @@
 import { getAscensionInfo } from '../data/ascension';
-import { getCardsByPools } from '../data/cards';
+import { getCardsByPools, getConsumableCards, getUniversalCards } from '../data/cards';
 import { getEnemyDef, TRAINER_ENCOUNTERS } from '../data/enemies';
 import { RANDOM_EVENTS } from '../data/events';
 import { getAvailableItems } from '../data/items';
 import { getPokemonLine, getPokemonStage } from '../data/pokemon';
 import {
+  CardDefinition,
   CardInstance,
   CombatState,
   RewardState,
@@ -14,7 +15,7 @@ import {
 } from '../types/game';
 import { startCombat } from './combatEngine';
 import { generateActMap } from './mapGenerator';
-import { nextUid, pickRandomDistinct, randomInt } from './utils';
+import { nextUid, pickRandomDistinct, randomInt, shuffle } from './utils';
 
 export function createCardInstance(defId: string, upgraded = false): CardInstance {
   return {
@@ -40,6 +41,7 @@ export function createNewRun(pokemonLineId = 'charmander', ascension = 0): RunSt
     maxHp: startMaxHp,
     gold: 65,
     cardsRemovedCount: 0,
+    rarePityOffset: 0,
     deck: line.starterDeckDefIds.map((defId) => createCardInstance(defId)),
     items: [],
     map: generateActMap(1, ascension),
@@ -62,10 +64,76 @@ export function createNewRun(pokemonLineId = 'charmander', ascension = 0): RunSt
   };
 }
 
+function rollWeightedCardChoices(
+  pool: CardDefinition[],
+  count: number,
+  weights: { common: number; uncommon: number; rare: number },
+  minRares = 0
+): CardDefinition[] {
+  const byRarity: Record<'common' | 'uncommon' | 'rare', CardDefinition[]> = {
+    common: shuffle(pool.filter((c) => c.rarity === 'common')),
+    uncommon: shuffle(pool.filter((c) => c.rarity === 'uncommon')),
+    rare: shuffle(pool.filter((c) => c.rarity === 'rare')),
+  };
+
+  const picked: CardDefinition[] = [];
+  const pickedIds = new Set<string>();
+
+  const takeFromBucket = (rarity: 'common' | 'uncommon' | 'rare'): CardDefinition | null => {
+    const bucket = byRarity[rarity];
+    while (bucket.length > 0) {
+      const candidate = bucket.pop()!;
+      if (!pickedIds.has(candidate.id)) {
+        pickedIds.add(candidate.id);
+        return candidate;
+      }
+    }
+    return null;
+  };
+
+  // Guarantee minimum rares (e.g., evolution picks)
+  for (let i = 0; i < minRares && picked.length < count; i++) {
+    const rareCard = takeFromBucket('rare') ?? takeFromBucket('uncommon') ?? takeFromBucket('common');
+    if (rareCard) picked.push(rareCard);
+  }
+
+  const totalW = weights.common + weights.uncommon + weights.rare;
+  while (picked.length < count) {
+    const roll = Math.random() * (totalW > 0 ? totalW : 1);
+    let desired: 'common' | 'uncommon' | 'rare';
+    if (roll < weights.rare) {
+      desired = 'rare';
+    } else if (roll < weights.rare + weights.uncommon) {
+      desired = 'uncommon';
+    } else {
+      desired = 'common';
+    }
+
+    const fallbackOrder: ('common' | 'uncommon' | 'rare')[] =
+      desired === 'rare'
+        ? ['rare', 'uncommon', 'common']
+        : desired === 'uncommon'
+          ? ['uncommon', 'common', 'rare']
+          : ['common', 'uncommon', 'rare'];
+
+    let chosen: CardDefinition | null = null;
+    for (const r of fallbackOrder) {
+      chosen = takeFromBucket(r);
+      if (chosen) break;
+    }
+    if (!chosen) break;
+    picked.push(chosen);
+  }
+
+  return shuffle(picked);
+}
+
 export function generateCombatReward(run: RunState, combat: CombatState): RewardState {
   const line = getPokemonLine(run.pokemonLineId);
-  const allPools = [...line.sharedCardPools, line.signatureCardPool];
+  // Mix starter shared/signature pools with universal TM pool!
+  const allPools = [...line.sharedCardPools, line.signatureCardPool, 'universal'];
   const candidateCards = getCardsByPools(allPools, true);
+  const starterOnlyCards = getCardsByPools([...line.sharedCardPools, line.signatureCardPool], true);
 
   let gold = 0;
   if (combat.trainerId && TRAINER_ENCOUNTERS[combat.trainerId]) {
@@ -80,15 +148,43 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
     gold = Math.round(gold * 1.4);
   }
 
-  // Elites and Bosses have better chance of uncommon/rare cards
-  const weightedPool =
-    combat.isBossFight || combat.isEliteFight
-      ? candidateCards.filter((c) => c.rarity !== 'common')
-      : candidateCards;
-  const cardChoices = pickRandomDistinct(
-    weightedPool.length >= 3 ? weightedPool : candidateCards,
-    3
-  );
+  const currentPity = run.rarePityOffset ?? 0;
+  let cardChoices: CardDefinition[];
+  let nextRarePityOffset = currentPity;
+
+  if (combat.isBossFight) {
+    // 四天王 / Boss：高保底（70% 罕见 / 30% 稀有）
+    cardChoices = rollWeightedCardChoices(candidateCards, 3, {
+      common: 0,
+      uncommon: 0.7,
+      rare: 0.3,
+    });
+  } else if (combat.isEliteFight) {
+    // 精英首领战：普通 30% / 罕见 50% / 稀有 20%
+    cardChoices = rollWeightedCardChoices(candidateCards, 3, {
+      common: 0.3,
+      uncommon: 0.5,
+      rare: 0.2,
+    });
+    if (cardChoices.some((c) => c.rarity === 'rare')) {
+      nextRarePityOffset = 0;
+    }
+  } else {
+    // 普通野生战：普通 65% / 罕见 30% / 稀有 5%（带保底：每场没出稀有 +3%，出了重置）
+    const rareChance = Math.min(0.65, 0.05 + currentPity);
+    const uncommonChance = 0.3;
+    const commonChance = Math.max(0, 1 - uncommonChance - rareChance);
+    cardChoices = rollWeightedCardChoices(candidateCards, 3, {
+      common: commonChance,
+      uncommon: uncommonChance,
+      rare: rareChance,
+    });
+    if (cardChoices.some((c) => c.rarity === 'rare')) {
+      nextRarePityOffset = 0;
+    } else {
+      nextRarePityOffset = Math.round((currentPity + 0.03) * 1000) / 1000;
+    }
+  }
 
   // Elites AND Bosses always drop a Held Item!
   let itemReward = undefined;
@@ -105,15 +201,17 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
   let fullHealApplied = false;
   let unlockRedChallenge = false;
 
-  // 打前三位天王：每次打完回满状态 + 进化 + 推进到下一区域
+  // 打前三位天王：每次打完回满状态 + 进化（必出至少 1～2 张稀有）+ 推进到下一区域
   if (combat.nodeType === 'boss_lorelei') {
     fullHealApplied = true;
     advanceToAct = 2;
     if (run.stageIndex < 1) {
       pendingEvolutionToStage = 1;
-      evolutionCardChoices = pickRandomDistinct(
-        candidateCards.filter((c) => c.rarity !== 'common'),
-        3
+      evolutionCardChoices = rollWeightedCardChoices(
+        starterOnlyCards,
+        3,
+        { common: 0, uncommon: 0.7, rare: 0.3 },
+        1
       );
     }
   } else if (combat.nodeType === 'boss_bruno') {
@@ -121,19 +219,23 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
     advanceToAct = 3;
     if (run.stageIndex < 2) {
       pendingEvolutionToStage = 2;
-      evolutionCardChoices = pickRandomDistinct(
-        candidateCards.filter((c) => c.rarity === 'rare' || c.pool === line.signatureCardPool),
-        3
+      evolutionCardChoices = rollWeightedCardChoices(
+        starterOnlyCards,
+        3,
+        { common: 0, uncommon: 0.7, rare: 0.3 },
+        Math.random() < 0.5 ? 1 : 2
       );
     }
   } else if (combat.nodeType === 'boss_agatha') {
     fullHealApplied = true;
     advanceToAct = 4;
     if (run.stageIndex < 3) {
-      pendingEvolutionToStage = 3; // Mega 喷火龙 X 觉醒!
-      evolutionCardChoices = pickRandomDistinct(
-        candidateCards.filter((c) => c.rarity === 'rare'),
-        3
+      pendingEvolutionToStage = 3; // Mega 觉醒!
+      evolutionCardChoices = rollWeightedCardChoices(
+        starterOnlyCards,
+        3,
+        { common: 0, uncommon: 0.7, rare: 0.3 },
+        2
       );
     }
   } else if (combat.nodeType === 'boss_lance') {
@@ -158,6 +260,7 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
     evolutionCardChoices,
     advanceToAct,
     unlockRedChallenge,
+    nextRarePityOffset,
   };
 }
 
@@ -165,9 +268,12 @@ export function generateTreasure(run: RunState): TreasureState {
   const line = getPokemonLine(run.pokemonLineId);
   const available = getAvailableItems(run.items, line.primaryType);
   const itemChoices = pickRandomDistinct(available, 2);
+  const [bonusCard] = pickRandomDistinct(getConsumableCards(), 1);
   return {
     gold: randomInt(32, 48),
     itemChoices,
+    bonusCard,
+    bonusCardClaimed: false,
     claimed: false,
   };
 }
@@ -175,15 +281,41 @@ export function generateTreasure(run: RunState): TreasureState {
 export function generateShop(run: RunState): ShopState {
   const line = getPokemonLine(run.pokemonLineId);
   const asc = getAscensionInfo(run.ascension);
-  const poolCards = getCardsByPools([...line.sharedCardPools, line.signatureCardPool], true);
-  const pickedCards = pickRandomDistinct(poolCards, 4);
+  const starterPool = getCardsByPools([...line.sharedCardPools, line.signatureCardPool], true);
+  const universalPool = getUniversalCards();
+
+  // 商店固定刷新：2 白 + 1 蓝 + 1 金 + 1 张通用技能牌
+  const commons = pickRandomDistinct(
+    starterPool.filter((c) => c.rarity === 'common'),
+    2
+  );
+  const uncommons = pickRandomDistinct(
+    starterPool.filter((c) => c.rarity === 'uncommon'),
+    1
+  );
+  const rares = pickRandomDistinct(
+    starterPool.filter((c) => c.rarity === 'rare'),
+    1
+  );
+  const universals = pickRandomDistinct(universalPool, 1);
+
+  const pickedCards = [...commons, ...uncommons, ...rares, ...universals];
 
   const priceByRarity = {
     starter: 35,
     common: 48,
-    uncommon: 72,
-    rare: 105,
+    uncommon: 75,
+    rare: 112,
+    status: 30,
   };
+
+  // 树果与伤药补给（便宜买到 2 张）
+  const consumableBasePrice: Record<string, number> = {
+    super_potion_card: 28,
+    leppa_berry_card: 32,
+    lum_berry_card: 30,
+  };
+  const pickedConsumables = pickRandomDistinct(getConsumableCards(), 2);
 
   const availableItems = getAvailableItems(run.items, line.primaryType);
   const pickedItems = pickRandomDistinct(availableItems, 2);
@@ -192,6 +324,13 @@ export function generateShop(run: RunState): ShopState {
     cards: pickedCards.map((def) => ({
       def,
       price: Math.round((priceByRarity[def.rarity] + randomInt(-4, 6)) * asc.shopPriceMult),
+      sold: false,
+    })),
+    consumables: pickedConsumables.map((def) => ({
+      def,
+      price: Math.round(
+        ((consumableBasePrice[def.id] ?? 30) + randomInt(-2, 3)) * asc.shopPriceMult
+      ),
       sold: false,
     })),
     items: pickedItems.map((def) => ({
@@ -378,9 +517,16 @@ export function resolveEventChoice(
       if (run.gold < 35) return run;
       const newMax = run.maxHp + 10;
       const newHp = Math.min(newMax, run.hp + 12);
+      const [berry] = pickRandomDistinct(getConsumableCards(), 1);
       return finish(
-        { ...run, gold: run.gold - 35, maxHp: newMax, hp: newHp },
-        '卡比兽心满意足地让开了道路，分给你珍贵的滋补树果：最大生命 +10，并回复了 12 点生命！'
+        {
+          ...run,
+          gold: run.gold - 35,
+          maxHp: newMax,
+          hp: newHp,
+          deck: berry ? [...run.deck, createCardInstance(berry.id)] : run.deck,
+        },
+        `卡比兽心满意足地让开了道路：最大生命 +10、回复 12 生命，还分给你 1 张「${berry?.icon ?? ''} ${berry?.name ?? '树果'}」补给牌！`
       );
     }
     case 'snorlax_road:loot_bag': {
@@ -412,6 +558,14 @@ export function resolveEventChoice(
       return finish(
         { ...run, hp: Math.min(run.maxHp, run.hp + heal) },
         `甜美的树果让你恢复了 ${heal} 点生命！`
+      );
+    }
+    case 'berry_grove:pack_berries': {
+      const [berry] = pickRandomDistinct(getConsumableCards(), 1);
+      if (!berry) return finish(run, '树果已被采摘一空。');
+      return finish(
+        { ...run, deck: [...run.deck, createCardInstance(berry.id)] },
+        `你精心采摘并收好了一张 0 费消耗补给牌「${berry.icon ?? ''} ${berry.name}」（${berry.description(false)}）！`
       );
     }
     case 'berry_grove:grab_tm': {

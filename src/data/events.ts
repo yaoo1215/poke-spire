@@ -57,7 +57,7 @@ export const RANDOM_EVENTS: Record<string, EventDefinition> = {
       {
         id: 'feed_snorlax',
         label: '买树果喂它',
-        detail: '花费 35 金币，最大生命 +10 并回复 12 点生命',
+        detail: '花费 35 金币，最大生命 +10、回复 12 生命，并获赠 1 张随机树果/伤药牌',
         requiresGold: 35,
       },
       {
@@ -108,6 +108,11 @@ export const RANDOM_EVENTS: Record<string, EventDefinition> = {
         id: 'eat_berries',
         label: '摘取外围甜树果',
         detail: '回复 32% 最大生命',
+      },
+      {
+        id: 'pack_berries',
+        label: '采集便携树果/伤药',
+        detail: '免费获得 1 张随机 0 费消耗补给牌（好伤药 / 苹野果 / 木子果）',
       },
       {
         id: 'grab_tm',

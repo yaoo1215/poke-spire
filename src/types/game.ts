@@ -6,18 +6,31 @@ export type PokemonType =
   | 'grass'
   | 'poison'
   | 'dragon'
-  | 'flying';
+  | 'flying'
+  | 'electric'
+  | 'rock'
+  | 'ghost'
+  | 'status';
 
-export type CardType = 'attack' | 'skill' | 'power';
+export type CardType = 'attack' | 'skill' | 'power' | 'status';
 
-export type CardRarity = 'starter' | 'common' | 'uncommon' | 'rare';
+export type CardRarity = 'starter' | 'common' | 'uncommon' | 'rare' | 'status';
 
 export type CardTarget = 'enemy' | 'all_enemies' | 'self';
 
-export type CardPoolId = 'starter' | `type:${PokemonType}` | `signature:${string}`;
+export type CardPoolId =
+  | 'starter'
+  | 'universal'
+  | 'consumable'
+  | 'status'
+  | `type:${PokemonType}`
+  | `signature:${string}`;
 
 export type ArchetypeTag =
   | '基础'
+  | '通用'
+  | '补给'
+  | '污染'
   | '灼烧'
   | '猛火'
   | '疾翼'
@@ -73,6 +86,12 @@ export interface CardValues {
   sleepNextTurnEnergy?: number;
   delayedSolarBeamDmg?: number;
   nextTurnEnergy?: number;
+  // Universal / Consumable / Status mechanics
+  nextAttackBonusPct?: number;
+  cleansePlayerDebuffs?: boolean;
+  exhaustStatusInHand?: boolean;
+  endTurnSelfDamage?: number;
+  onDrawWeak?: number;
 }
 
 export interface CardDefinition {
@@ -83,10 +102,13 @@ export interface CardDefinition {
   cardType: CardType;
   rarity: CardRarity;
   archetypeTag?: ArchetypeTag;
+  icon?: string;
   cost: number;
   upgradedCost?: number;
   target: CardTarget;
   exhaust?: boolean;
+  unplayable?: boolean;
+  ethereal?: boolean;
   base: CardValues;
   upgraded: CardValues;
   description: (upgraded: boolean) => string;
@@ -120,7 +142,8 @@ export interface StatusEffects {
   leechSeedTurns: number; // Enemy: remaining turns of leech seed
   ingrain: number; // Player power: heal X + block X end of turn
   sleep: number; // Enemy: up to 3 turns, wakes immediately on ANY damage!
-  nextTurnEnergy: number; // Player: extra energy next turn
+  nextTurnEnergy: number; // Player: extra (or penalty) energy next turn
+  nextAttackBonusPct: number; // Player: Focus Energy (+50% / +75% on next attack this turn)
 }
 
 export interface PokemonStage {
@@ -165,6 +188,21 @@ export type EnemyIntentType =
   | 'attack_heal'
   | 'buff_defend';
 
+export type EnemyPassiveId =
+  | 'shell_armor'
+  | 'no_guard'
+  | 'cursed_body'
+  | 'multiscale'
+  | 'torrent_armor'
+  | 'thick_fat';
+
+export interface EnemyPassiveDef {
+  id: EnemyPassiveId;
+  name: string;
+  icon: string;
+  desc: string;
+}
+
 export interface EnemyMove {
   id: string;
   name: string;
@@ -177,6 +215,15 @@ export interface EnemyMove {
   thorns?: number;
   applyWeak?: number;
   applyVulnerable?: number;
+  addStatusCard?: {
+    cardId: string;
+    count: number;
+  };
+  // Constrained weighted random AI parameters
+  weight?: number;
+  maxConsecutive?: number;
+  opener?: boolean;
+  cooldown?: number;
   desc: string;
 }
 
@@ -188,6 +235,7 @@ export interface EnemyDefinition {
   maxHp: number;
   goldMin: number;
   goldMax: number;
+  passive?: EnemyPassiveDef;
   moves: EnemyMove[];
 }
 
@@ -214,6 +262,13 @@ export interface EnemyInstance {
   currentMove: EnemyMove;
   isBoss: boolean;
   isElite: boolean;
+  passive?: EnemyPassiveDef;
+  passiveCounter: number;
+  multiscaleReady: boolean;
+  lastMoveId: string | null;
+  consecutiveCount: number;
+  moveCooldowns: Record<string, number>;
+  turnsActed: number;
 }
 
 export interface HeldItemDefinition {
@@ -300,6 +355,7 @@ export interface CombatState {
     targetUid: string;
     baseDamage: number;
     cardName: string;
+    bonusPct?: number;
   } | null;
 }
 
@@ -315,11 +371,14 @@ export interface RewardState {
   evolutionCardChoices?: CardDefinition[];
   advanceToAct?: number;
   unlockRedChallenge?: boolean;
+  nextRarePityOffset?: number;
 }
 
 export interface TreasureState {
   gold: number;
   itemChoices: HeldItemDefinition[];
+  bonusCard?: CardDefinition;
+  bonusCardClaimed?: boolean;
   claimed: boolean;
 }
 
@@ -347,6 +406,7 @@ export interface ActiveEventState {
 
 export interface ShopState {
   cards: { def: CardDefinition; price: number; sold: boolean }[];
+  consumables?: { def: CardDefinition; price: number; sold: boolean }[];
   items: { def: HeldItemDefinition; price: number; sold: boolean }[];
   removePrice: number;
   removedCard: boolean;
@@ -386,6 +446,7 @@ export interface RunState {
   maxHp: number;
   gold: number;
   cardsRemovedCount: number;
+  rarePityOffset: number;
   deck: CardInstance[];
   items: string[];
   map: MapNode[];

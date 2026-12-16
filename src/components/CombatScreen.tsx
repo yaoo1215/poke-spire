@@ -29,7 +29,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
   const combat = run.combat!;
   const stage = getPokemonStage(run.pokemonLineId, run.stageIndex);
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
-  const [pileView, setPileView] = useState<'draw' | 'discard' | null>(null);
+  const [pileView, setPileView] = useState<'draw' | 'discard' | 'exhaust' | null>(null);
 
   const aliveEnemies = combat.enemies.filter((e) => e.hp > 0);
   const selectedCard = combat.hand.find((c) => c.uid === selectedUid) ?? null;
@@ -54,9 +54,9 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
 
   const handleCardClick = (card: CardInstance) => {
     if (combat.phase !== 'player_turn') return;
-    if (combat.energy < getCardCost(card, combat)) return;
-
     const def = getCardDef(card.defId);
+    if (def.unplayable) return;
+    if (combat.energy < getCardCost(card, combat)) return;
 
     if (def.target !== 'enemy' || aliveEnemies.length <= 1) {
       onPlayCard(card.uid, aliveEnemies[0]?.uid);
@@ -101,8 +101,17 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
 
     const move = enemy.currentMove;
     const isAttack = Boolean(move.damage);
-    const dmg = computeEnemyIntentDamage(enemy, combat.playerStatuses, move, run.ascension);
+    const dmg = computeEnemyIntentDamage(
+      enemy,
+      combat.playerStatuses,
+      move,
+      run.ascension,
+      combat.enemies
+    );
     const hits = move.hits ?? 1;
+    const statusSuffix = move.addStatusCard
+      ? ` · +${move.addStatusCard.count}${getCardDef(move.addStatusCard.cardId).name}`
+      : '';
 
     const pillClass = isAttack
       ? 'attack'
@@ -117,13 +126,14 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
             <Swords size={12} />
             <span>
               {move.name} · {hits > 1 ? `${dmg}×${hits}` : dmg}
+              {statusSuffix}
             </span>
           </>
         ) : move.block && !move.strength && !move.heal && !move.thorns ? (
           <>
             <Shield size={12} />
             <span>
-              {move.name} · +{move.block}盾
+              {move.name} · +{move.block}盾{statusSuffix}
             </span>
           </>
         ) : (
@@ -135,9 +145,42 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
               {move.strength ? ` · +${move.strength}力` : ''}
               {move.block ? ` · +${move.block}盾` : ''}
               {move.thorns ? ` · +${move.thorns}反伤` : ''}
+              {statusSuffix}
             </span>
           </>
         )}
+      </div>
+    );
+  };
+
+  const renderPassiveBadge = (enemy: EnemyInstance) => {
+    if (!enemy.passive) return null;
+    let liveSuffix = '';
+    if (enemy.passive.id === 'cursed_body') {
+      liveSuffix = ` ${enemy.passiveCounter ?? 0}/3`;
+    } else if (enemy.passive.id === 'multiscale') {
+      liveSuffix = enemy.multiscaleReady ? ' · 生效中' : ' · 已破除';
+    } else if (enemy.passive.id === 'shell_armor') {
+      liveSuffix = ' · 限伤18';
+    } else if (enemy.passive.id === 'no_guard') {
+      liveSuffix = ' · 攻+20%';
+    } else if (enemy.passive.id === 'torrent_armor') {
+      liveSuffix = ' · +10盾/回合';
+    } else if (enemy.passive.id === 'thick_fat') {
+      liveSuffix = ' · 烧/霜减半';
+    }
+
+    const inactive = enemy.passive.id === 'multiscale' && !enemy.multiscaleReady;
+
+    return (
+      <div
+        className={`boss-passive-badge ${inactive ? 'inactive' : ''}`}
+        title={`【${enemy.passive.name}】${enemy.passive.desc}`}
+      >
+        <span>{enemy.passive.icon}</span>
+        <span>
+          【{enemy.passive.name}】{liveSuffix}
+        </span>
       </div>
     );
   };
@@ -268,6 +311,16 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                 ⚡ 下回合+{combat.playerStatuses.nextTurnEnergy}费
               </span>
             )}
+            {combat.playerStatuses.nextTurnEnergy < 0 && (
+              <span className="status-chip vulnerable">
+                ⚡ 硬直 下回合{combat.playerStatuses.nextTurnEnergy}费
+              </span>
+            )}
+            {(combat.playerStatuses.nextAttackBonusPct ?? 0) > 0 && (
+              <span className="status-chip sunny">
+                🎯 聚气 +{combat.playerStatuses.nextAttackBonusPct}%
+              </span>
+            )}
             {combat.playerStatuses.tempThorns > 0 && (
               <span className="status-chip frost">🪞 镜反 {combat.playerStatuses.tempThorns}</span>
             )}
@@ -325,6 +378,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                 onClick={() => handleEnemyClick(enemy)}
               >
                 {enemy.hp > 0 && renderIntent(enemy)}
+                {enemy.hp > 0 && renderPassiveBadge(enemy)}
 
                 <div
                   key={`${enemy.uid}-${combat.lastAnimKey}`}
@@ -441,8 +495,18 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
       ) : (
         <div className="combat-log-strip">
           <span>{latestLog ? latestLog.text : '战斗进行中...'}</span>
-          <span>
-            消耗堆：{combat.exhaustPile.length} · 快捷键：<kbd>E</kbd> 结束回合
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <button
+              type="button"
+              className="subtle-link-btn"
+              style={{ padding: '2px 6px' }}
+              onClick={() => setPileView('exhaust')}
+            >
+              消耗堆：{combat.exhaustPile.length}
+            </button>
+            <span>
+              · 快捷键：<kbd>E</kbd> 结束回合
+            </span>
           </span>
         </div>
       )}
@@ -477,9 +541,10 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
 
         <div className="hand-cards">
           {combat.hand.map((card) => {
-            const cost = getCardCost(card, combat);
-            const canAfford = combat.energy >= cost && combat.phase === 'player_turn';
             const def = getCardDef(card.defId);
+            const cost = getCardCost(card, combat);
+            const canAfford =
+              !def.unplayable && combat.energy >= cost && combat.phase === 'player_turn';
             const liveDamage =
               def.cardType === 'attack'
                 ? computeCardDamage(run, combat, card, aliveEnemies[0])
@@ -489,12 +554,12 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
               <CardView
                 key={card.uid}
                 card={card}
-                playable={combat.phase === 'player_turn'}
+                playable={combat.phase === 'player_turn' && !def.unplayable}
                 canAfford={canAfford}
                 effectiveCost={cost}
                 selected={selectedUid === card.uid}
                 liveDamage={liveDamage}
-                onClick={() => handleCardClick(card)}
+                onClick={def.unplayable ? undefined : () => handleCardClick(card)}
               />
             );
           })}
@@ -534,6 +599,14 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
           title="弃牌堆"
           subtitle="抽牌堆空时将洗回抽牌堆"
           cards={combat.discardPile}
+          onClose={() => setPileView(null)}
+        />
+      )}
+      {pileView === 'exhaust' && (
+        <DeckModal
+          title="消耗堆"
+          subtitle="本场战斗已消耗的卡牌（树果/伤药等永久牌战后恢复可用）"
+          cards={combat.exhaustPile}
           onClose={() => setPileView(null)}
         />
       )}
