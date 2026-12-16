@@ -23,6 +23,7 @@ export type CardPoolId =
   | 'universal'
   | 'consumable'
   | 'status'
+  | 'token'
   | `type:${PokemonType}`
   | `signature:${string}`;
 
@@ -39,7 +40,10 @@ export type ArchetypeTag =
   | '冰控'
   | '剧毒'
   | '寄生'
-  | '催眠';
+  | '催眠'
+  | '亡魂'
+  | '诅咒'
+  | '幻影';
 
 export interface CardValues {
   damage?: number;
@@ -92,6 +96,25 @@ export interface CardValues {
   exhaustStatusInHand?: boolean;
   endTurnSelfDamage?: number;
   onDrawWeak?: number;
+  // Ghost / Gengar mechanics
+  curse?: number;
+  fixedTrueDamage?: number;
+  bonusPerExhaust?: number;
+  bonusPerExhaustCap?: number;
+  doubleIfDebuffed?: boolean;
+  consumeCurseDmgPerStack?: number;
+  perishSongTurns?: number;
+  perishSongBaseDmg?: number;
+  perishSongPerCurse?: number;
+  exhaustLeftmostFromHand?: number;
+  exhaustAllOtherHandDmgPerCard?: number;
+  addTokenToHand?: { cardId: string; count: number };
+  confuse?: number;
+  sealIntent?: boolean;
+  intangible?: number;
+  delayedPhantomDmg?: number;
+  destinyBond?: boolean;
+  netherGateDmg?: number;
 }
 
 export interface CardDefinition {
@@ -146,6 +169,15 @@ export interface StatusEffects {
   sleep: number; // Enemy: up to 3 turns, wakes immediately on ANY damage!
   nextTurnEnergy: number; // Player: extra (or penalty) energy next turn
   nextAttackBonusPct: number; // Player: Focus Energy (+50% / +75% on next attack this turn)
+  // Ghost / Gengar mechanics
+  curse: number; // Enemy: non-decaying stack harvested by Spite / Perish Song / Hex
+  confused: number; // Enemy: next attack hits itself for 50% damage
+  perishCount: number; // Enemy: Perish Song countdown (triggers true dmg on reaching 0)
+  perishBaseDmg: number;
+  perishPerCurse: number;
+  intangible: number; // Player: reduces every incoming attack hit to 1 during enemy turn
+  destinyBond: boolean; // Player: reflects actual HP damage taken from each hit back to attacker
+  netherGate: number; // Player power: deals X dmg to random alive enemy on every card exhaust
 }
 
 export interface PokemonStage {
@@ -168,6 +200,11 @@ export interface PokemonStage {
   postBattleHeal: number;
   overhealToBlock: boolean;
   healSplashDamage: number;
+  // Ghost line ability
+  exhaustCurse?: number;
+  exhaustBlock?: number;
+  cursedGhostBonus?: number;
+  startEnemyCurse?: number;
 }
 
 export interface PlayablePokemonLine {
@@ -335,6 +372,7 @@ export interface CombatState {
   playedFireThisTurn: boolean;
   playedSkillThisTurn: boolean;
   appliedFrostThisTurn?: boolean;
+  exhaustedThisTurn?: boolean;
   cardsPlayedThisTurn: number;
   focusSashUsed: boolean;
   sitrusUsed: boolean;
@@ -360,6 +398,12 @@ export interface CombatState {
     cardName: string;
     bonusPct?: number;
   } | null;
+  pendingPhantomStrike?: {
+    targetUid: string;
+    baseDamage: number;
+    cardName: string;
+    bonusPct?: number;
+  } | null;
 }
 
 export interface RewardState {
@@ -370,6 +414,8 @@ export interface RewardState {
   cardClaimed: boolean;
   itemClaimed: boolean;
   fullHealApplied?: boolean;
+  postBossHealRatio?: number;
+  postBossHealAmount?: number;
   pendingEvolutionToStage?: number;
   evolutionCardChoices?: CardDefinition[];
   advanceToAct?: number;

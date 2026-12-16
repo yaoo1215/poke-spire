@@ -155,6 +155,24 @@ export const HELD_ITEMS: Record<string, HeldItemDefinition> = {
     description: '每次施加「剧毒」时，额外多施加 1 层剧毒。',
     onlyForType: 'grass',
   },
+
+  // ===== 幽灵系专属道具 =====
+  spell_tag: {
+    id: 'spell_tag',
+    name: '诅咒之符',
+    price: 115,
+    icon: '🔮',
+    description: '所有幽灵系攻击伤害 +2；每次施加「诅咒」时，额外多施加 1 层诅咒。',
+    onlyForType: 'ghost',
+  },
+  reaper_cloth: {
+    id: 'reaper_cloth',
+    name: '灵界之布',
+    price: 125,
+    icon: '🧥',
+    description: '每回合你首次消耗卡牌时，立刻抽 1 张牌。',
+    onlyForType: 'ghost',
+  },
 };
 
 export function getHeldItem(id: string): HeldItemDefinition {

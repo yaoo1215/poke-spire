@@ -155,7 +155,11 @@ export const App: React.FC = () => {
     setRun((prev) => {
       if (!prev.combat) return prev;
       const reward = generateCombatReward(prev, prev.combat);
-      const nextHp = reward.fullHealApplied ? prev.maxHp : prev.hp;
+      const nextHp = reward.fullHealApplied
+        ? prev.maxHp
+        : reward.postBossHealAmount
+          ? Math.min(prev.maxHp, prev.hp + reward.postBossHealAmount)
+          : prev.hp;
       return {
         ...prev,
         hp: nextHp,

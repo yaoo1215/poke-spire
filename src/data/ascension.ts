@@ -7,6 +7,7 @@ export interface AscensionLevelInfo {
   enemyDmgMult: number;
   shopPriceMult: number;
   centerHealRatio: number;
+  bossHealMissingRatio: number;
   bossStartStrength: number;
   playerMaxHpPenalty: number;
   extraElite: boolean;
@@ -25,6 +26,7 @@ export const ASCENSION_LEVELS: AscensionLevelInfo[] = [
     enemyDmgMult: 1,
     shopPriceMult: 1,
     centerHealRatio: 0.35,
+    bossHealMissingRatio: 1,
     bossStartStrength: 0,
     playerMaxHpPenalty: 0,
     extraElite: false,
@@ -39,6 +41,7 @@ export const ASCENSION_LEVELS: AscensionLevelInfo[] = [
     enemyDmgMult: 1,
     shopPriceMult: 1,
     centerHealRatio: 0.35,
+    bossHealMissingRatio: 1,
     bossStartStrength: 0,
     playerMaxHpPenalty: 0,
     extraElite: true,
@@ -53,6 +56,7 @@ export const ASCENSION_LEVELS: AscensionLevelInfo[] = [
     enemyDmgMult: 1.15,
     shopPriceMult: 1,
     centerHealRatio: 0.35,
+    bossHealMissingRatio: 1,
     bossStartStrength: 0,
     playerMaxHpPenalty: 0,
     extraElite: true,
@@ -67,6 +71,7 @@ export const ASCENSION_LEVELS: AscensionLevelInfo[] = [
     enemyDmgMult: 1.15,
     shopPriceMult: 1.2,
     centerHealRatio: 0.25,
+    bossHealMissingRatio: 1,
     bossStartStrength: 0,
     playerMaxHpPenalty: 0,
     extraElite: true,
@@ -81,6 +86,7 @@ export const ASCENSION_LEVELS: AscensionLevelInfo[] = [
     enemyDmgMult: 1.12,
     shopPriceMult: 1.2,
     centerHealRatio: 0.25,
+    bossHealMissingRatio: 1,
     bossStartStrength: 1,
     playerMaxHpPenalty: 0,
     extraElite: true,
@@ -89,12 +95,13 @@ export const ASCENSION_LEVELS: AscensionLevelInfo[] = [
   {
     level: 5,
     name: 'Lv.5 白银山大师',
-    summary: '最高试炼：开局最大生命 -8；击败冠军青绿后解锁隐藏终极战【赤红】！',
+    summary: '最高试炼：开局最大生命 -8，天王战后仅回复 60% 已损生命；击败冠军后满血迎战强化版【赤红】！',
     enemyHpMult: 1.2,
     bossHpMult: 1.22,
     enemyDmgMult: 1.15,
     shopPriceMult: 1.2,
     centerHealRatio: 0.25,
+    bossHealMissingRatio: 0.6,
     bossStartStrength: 1,
     playerMaxHpPenalty: 8,
     extraElite: true,

@@ -6,6 +6,7 @@ import {
   computeCardDamage,
   computeEnemyIntentDamage,
   getCardCost,
+  getCardValues,
   getFrostThreshold,
   isBlazeActive,
 } from '../engine/combatEngine';
@@ -307,6 +308,37 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                 ☀️ 日光束蓄力 ({combat.pendingSolarBeam.baseDamage})
               </span>
             )}
+            {run.pokemonLineId === 'gastly' && (
+              <span
+                className="status-chip sleep"
+                title="本场战斗已消耗卡牌数（用于暗影球加成等亡魂机制）"
+              >
+                👻 亡魂 {combat.exhaustPile.length}
+              </span>
+            )}
+            {combat.pendingPhantomStrike && (
+              <span
+                className="status-chip poison"
+                title="下回合开始自动发动潜灵奇袭（隐形状态，不会被打断）"
+              >
+                👻 潜灵奇袭 ({combat.pendingPhantomStrike.baseDamage})
+              </span>
+            )}
+            {(combat.playerStatuses.intangible ?? 0) > 0 && (
+              <span className="status-chip sleep" title="本敌人回合内每段攻击伤害降为 1">
+                👻 隐形
+              </span>
+            )}
+            {combat.playerStatuses.destinyBond && (
+              <span className="status-chip vulnerable" title="本敌人回合实际损失的生命值将原数反弹给攻击者">
+                💀 同命
+              </span>
+            )}
+            {(combat.playerStatuses.netherGate ?? 0) > 0 && (
+              <span className="status-chip poison" title="每消耗 1 张牌对随机敌人造成伤害">
+                🌀 冥界 +{combat.playerStatuses.netherGate}
+              </span>
+            )}
             {combat.playerStatuses.nextTurnEnergy > 0 && (
               <span className="status-chip sunny">
                 ⚡ 下回合+{combat.playerStatuses.nextTurnEnergy}费
@@ -420,6 +452,30 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                 </div>
 
                 <div className="status-row">
+                  {(enemy.statuses.curse ?? 0) > 0 && (
+                    <span
+                      className="status-chip poison"
+                      title="不自动衰减，可被「怨恨」「灭亡之歌」收割，或触发「祸不单行」伤害翻倍"
+                    >
+                      👻 诅咒 {enemy.statuses.curse}
+                    </span>
+                  )}
+                  {(enemy.statuses.confused ?? 0) > 0 && (
+                    <span
+                      className="status-chip sunny"
+                      title="下一次攻击改为攻击自己（造成 50% 伤害）"
+                    >
+                      💫 混乱
+                    </span>
+                  )}
+                  {(enemy.statuses.perishCount ?? 0) > 0 && (
+                    <span
+                      className="status-chip vulnerable"
+                      title={`倒计时归零时直接造成 ${enemy.statuses.perishBaseDmg} + 诅咒×${enemy.statuses.perishPerCurse} 真实伤害`}
+                    >
+                      🎵 灭亡 {enemy.statuses.perishCount}回合
+                    </span>
+                  )}
                   {enemy.statuses.burn > 0 && (
                     <span className="status-chip burn" title="敌人回合结束扣血并减1层">
                       🔥 灼烧 {enemy.statuses.burn}
@@ -556,9 +612,16 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
         <div className="hand-cards">
           {combat.hand.map((card) => {
             const def = getCardDef(card.defId);
+            const vals = getCardValues(card);
             const cost = getCardCost(card, combat);
+            const needsOtherHandCard = Boolean(
+              vals.exhaustLeftmostFromHand && combat.hand.length <= 1
+            );
             const canAfford =
-              !def.unplayable && combat.energy >= cost && combat.phase === 'player_turn';
+              !def.unplayable &&
+              !needsOtherHandCard &&
+              combat.energy >= cost &&
+              combat.phase === 'player_turn';
             const liveDamage =
               def.cardType === 'attack'
                 ? computeCardDamage(run, combat, card, aliveEnemies[0])
@@ -568,12 +631,14 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
               <CardView
                 key={card.uid}
                 card={card}
-                playable={combat.phase === 'player_turn' && !def.unplayable}
+                playable={combat.phase === 'player_turn' && !def.unplayable && !needsOtherHandCard}
                 canAfford={canAfford}
                 effectiveCost={cost}
                 selected={selectedUid === card.uid}
                 liveDamage={liveDamage}
-                onClick={def.unplayable ? undefined : () => handleCardClick(card)}
+                onClick={
+                  def.unplayable || needsOtherHandCard ? undefined : () => handleCardClick(card)
+                }
               />
             );
           })}

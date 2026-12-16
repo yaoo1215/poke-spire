@@ -92,6 +92,151 @@ function hasAliveNoGuard(enemies?: EnemyInstance[]): boolean {
   return enemies.some((e) => e.hp > 0 && e.passive?.id === 'no_guard');
 }
 
+function isEnemyDebuffed(enemy: EnemyInstance): boolean {
+  const s = enemy.statuses;
+  return (
+    (s.curse ?? 0) > 0 ||
+    s.burn > 0 ||
+    s.poison > 0 ||
+    s.leechSeed > 0 ||
+    s.frost > 0 ||
+    s.frozen > 0 ||
+    s.sleep > 0 ||
+    s.weak > 0 ||
+    s.vulnerable > 0 ||
+    (s.confused ?? 0) > 0 ||
+    (s.perishCount ?? 0) > 0
+  );
+}
+
+function applyCurseToEnemy(
+  enemy: EnemyInstance,
+  amount: number,
+  items: string[],
+  popups: FloatingPopup[]
+): void {
+  if (amount <= 0 || enemy.hp <= 0) return;
+  const bonus = items.includes('spell_tag') ? 1 : 0;
+  const total = amount + bonus;
+  enemy.statuses.curse = (enemy.statuses.curse ?? 0) + total;
+  popups.push({
+    id: nextEventId(),
+    targetId: enemy.uid,
+    text: `👻 +${total} 诅咒`,
+    color: '#c084fc',
+  });
+}
+
+function applyPlayerStageEntryEffects(
+  enemies: EnemyInstance[],
+  stage: ReturnType<typeof getPokemonStage>,
+  items: string[],
+  popups: FloatingPopup[],
+  log: CombatLogEntry[]
+): void {
+  if ((stage.startEnemyCurse ?? 0) > 0) {
+    let appliedAny = false;
+    for (const enemy of enemies) {
+      if (enemy.hp > 0) {
+        applyCurseToEnemy(enemy, stage.startEnemyCurse!, items, popups);
+        appliedAny = true;
+      }
+    }
+    if (appliedAny) {
+      log.push({
+        id: nextEventId(),
+        text: `👻 ${stage.name} 发动【${stage.abilityName}】：全场敌人获得 ${stage.startEnemyCurse! + (items.includes('spell_tag') ? 1 : 0)} 层「诅咒」！`,
+        tone: 'system',
+      });
+    }
+  }
+}
+
+function exhaustCardsWithHooks(
+  cardsToExhaust: CardInstance[],
+  exhaustPile: CardInstance[],
+  enemies: EnemyInstance[],
+  playerBlock: number,
+  playerStatuses: StatusEffects,
+  stage: ReturnType<typeof getPokemonStage>,
+  items: string[],
+  exhaustedThisTurn: boolean,
+  duringPlayerTurn: boolean,
+  popups: FloatingPopup[],
+  log: CombatLogEntry[],
+  hitEnemyUids: string[]
+): {
+  playerBlock: number;
+  enemies: EnemyInstance[];
+  exhaustedThisTurn: boolean;
+  bonusDraws: number;
+} {
+  let nextBlock = playerBlock;
+  const nextEnemies = enemies;
+  let nextExhaustedThisTurn = exhaustedThisTurn;
+  let bonusDraws = 0;
+
+  for (const c of cardsToExhaust) {
+    exhaustPile.push(c);
+
+    // 鬼斯线特性：每消耗 1 张牌，对随机存活敌人施加诅咒 & 获得格挡
+    if ((stage.exhaustCurse ?? 0) > 0) {
+      const alive = nextEnemies.filter((e) => e.hp > 0);
+      if (alive.length > 0) {
+        const target = alive[Math.floor(Math.random() * alive.length)];
+        applyCurseToEnemy(target, stage.exhaustCurse!, items, popups);
+      }
+    }
+    if ((stage.exhaustBlock ?? 0) > 0) {
+      nextBlock += stage.exhaustBlock!;
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: `👻 +${stage.exhaustBlock} 盾`,
+        color: '#a78bfa',
+      });
+    }
+
+    // 能力「冥界之门」：每消耗 1 张牌，对随机存活敌人造成伤害
+    if ((playerStatuses.netherGate ?? 0) > 0) {
+      const aliveIndices = nextEnemies
+        .map((e, idx) => (e.hp > 0 ? idx : -1))
+        .filter((idx) => idx !== -1);
+      if (aliveIndices.length > 0) {
+        const pickIdx = aliveIndices[Math.floor(Math.random() * aliveIndices.length)];
+        const res = dealDamageToEnemy(
+          nextEnemies[pickIdx],
+          playerStatuses.netherGate,
+          popups,
+          log,
+          { popupLabel: `🌀 -${playerStatuses.netherGate}`, color: '#c084fc' }
+        );
+        nextEnemies[pickIdx] = res.enemy;
+        hitEnemyUids.push(nextEnemies[pickIdx].uid);
+      }
+    }
+
+    // 携带道具「灵界之布」：每回合首次消耗卡牌时抽 1 张牌
+    if (duringPlayerTurn && !nextExhaustedThisTurn && items.includes('reaper_cloth')) {
+      nextExhaustedThisTurn = true;
+      bonusDraws += 1;
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: '🧥 灵界之布 +1牌',
+        color: '#c084fc',
+      });
+    }
+  }
+
+  return {
+    playerBlock: nextBlock,
+    enemies: nextEnemies,
+    exhaustedThisTurn: nextExhaustedThisTurn,
+    bonusDraws,
+  };
+}
+
 function applyEnemyEntryPassives(
   enemies: EnemyInstance[],
   discardPile: CardInstance[],
@@ -216,13 +361,38 @@ export function computeCardDamage(
 ): number {
   const def = getCardDef(card.defId);
   const vals = getCardValues(card);
-  if (vals.damage === undefined && !vals.damageEqualToBlock) return 0;
+
+  // 黑夜魔影：固定真实伤害，不受任何加成或虚弱/易伤影响
+  if (vals.fixedTrueDamage !== undefined) {
+    return vals.fixedTrueDamage;
+  }
+
+  // 怨恨：清空全部诅咒，每层固定 3 点真伤
+  if (vals.consumeCurseDmgPerStack !== undefined) {
+    return (targetEnemy?.statuses.curse ?? 0) * vals.consumeCurseDmgPerStack;
+  }
+
+  const isPoltergeist = vals.exhaustAllOtherHandDmgPerCard !== undefined;
+  if (vals.damage === undefined && !vals.damageEqualToBlock && !isPoltergeist) return 0;
 
   const stage = getPokemonStage(run.pokemonLineId, run.stageIndex);
-  let dmg = vals.damageEqualToBlock ? combat.playerBlock : (vals.damage ?? 0);
+  let dmg = vals.damageEqualToBlock
+    ? combat.playerBlock
+    : isPoltergeist
+      ? Math.max(0, combat.hand.filter((c) => c.uid !== card.uid).length) *
+        vals.exhaustAllOtherHandDmgPerCard!
+      : (vals.damage ?? 0);
 
   if (!vals.damageEqualToBlock) {
     dmg += combat.playerStatuses.strength + stage.allAttackFlatBonus;
+  }
+
+  if (vals.bonusPerExhaust) {
+    const rawBonus = combat.exhaustPile.length * vals.bonusPerExhaust;
+    dmg +=
+      vals.bonusPerExhaustCap !== undefined
+        ? Math.min(vals.bonusPerExhaustCap, rawBonus)
+        : rawBonus;
   }
 
   if (vals.damagePerCardPlayed) {
@@ -251,6 +421,15 @@ export function computeCardDamage(
     dmg += 3;
   }
 
+  if (def.element === 'ghost') {
+    if (run.items.includes('spell_tag')) {
+      dmg += 2;
+    }
+    if ((stage.cursedGhostBonus ?? 0) > 0 && targetEnemy && (targetEnemy.statuses.curse ?? 0) > 0) {
+      dmg += stage.cursedGhostBonus!;
+    }
+  }
+
   if (def.element === 'water' || def.element === 'ice') {
     if (stage.shieldedWaterBonus > 0 && combat.playerBlock > 0) {
       dmg += stage.shieldedWaterBonus;
@@ -276,6 +455,10 @@ export function computeCardDamage(
   }
 
   if (vals.doubleDmgIfPoisoned && targetEnemy && targetEnemy.statuses.poison > 0) {
+    dmg *= 2;
+  }
+
+  if (vals.doubleIfDebuffed && targetEnemy && isEnemyDebuffed(targetEnemy)) {
     dmg *= 2;
   }
 
@@ -465,6 +648,7 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
   ];
 
   applyEnemyEntryPassives(enemies, drawn.discardPile, popups, log);
+  applyPlayerStageEntryEffects(enemies, stage, run.items, popups, log);
   applyOnDrawCardEffects(drawn.newlyDrawn, playerStatuses, run.items, popups, log);
 
   return {
@@ -482,6 +666,7 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     playedFireThisTurn: false,
     playedSkillThisTurn: false,
     appliedFrostThisTurn: false,
+    exhaustedThisTurn: false,
     cardsPlayedThisTurn: 0,
     focusSashUsed: false,
     sitrusUsed: false,
@@ -502,6 +687,7 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     playerAnim: 'idle',
     hitEnemyUids: [],
     pendingSolarBeam: null,
+    pendingPhantomStrike: null,
   };
 }
 
@@ -512,6 +698,7 @@ function dealDamageToEnemy(
   log: CombatLogEntry[],
   options?: {
     ignoreBlock?: boolean;
+    ignorePassives?: boolean;
     isDirectAttack?: boolean;
     popupLabel?: string;
     color?: string;
@@ -523,8 +710,8 @@ function dealDamageToEnemy(
   let multiscaleReady = enemy.multiscaleReady;
   const statuses = { ...enemy.statuses };
 
-  // 阿渡 · 快龙【多重鳞片】：每回合受到的第 1 次伤害减半！
-  if (enemy.passive?.id === 'multiscale' && multiscaleReady && remaining > 0) {
+  // 阿渡 · 快龙【多重鳞片】：每回合受到的第 1 次伤害减半！（黑夜魔影等真伤无视）
+  if (!options?.ignorePassives && enemy.passive?.id === 'multiscale' && multiscaleReady && remaining > 0) {
     remaining = Math.floor(remaining * 0.5);
     multiscaleReady = false;
     popups.push({
@@ -540,8 +727,13 @@ function dealDamageToEnemy(
     });
   }
 
-  // 科拿 · 刺甲贝【坚硬外壳】：单次攻击最多受到 18 点伤害（多段/灼烧/剧毒可克制）
-  if (options?.isDirectAttack && enemy.passive?.id === 'shell_armor' && remaining > SHELL_ARMOR_CAP) {
+  // 科拿 · 刺甲贝【坚硬外壳】：单次攻击最多受到 18 点伤害（多段/灼烧/剧毒/黑夜魔影可克制）
+  if (
+    !options?.ignorePassives &&
+    options?.isDirectAttack &&
+    enemy.passive?.id === 'shell_armor' &&
+    remaining > SHELL_ARMOR_CAP
+  ) {
     remaining = SHELL_ARMOR_CAP;
     popups.push({
       id: nextEventId(),
@@ -775,6 +967,8 @@ function maybeAdvanceTrainerRelay(
   relayTotal: number,
   trainerName: string | undefined,
   ascension: number,
+  stage: ReturnType<typeof getPokemonStage>,
+  items: string[],
   discardPile: CardInstance[],
   popups: FloatingPopup[],
   log: CombatLogEntry[]
@@ -807,6 +1001,7 @@ function maybeAdvanceTrainerRelay(
   });
 
   applyEnemyEntryPassives([nextEnemy], discardPile, popups, log);
+  applyPlayerStageEntryEffects([nextEnemy], stage, items, popups, log);
 
   return {
     enemies: [nextEnemy],
@@ -868,6 +1063,11 @@ export function playCardInCombat(
 
   if (combat.energy < cost) return run;
 
+  // 灵魂吞噬等需消耗其他手牌的技能：若手中没有其他牌则不可打出
+  if (vals.exhaustLeftmostFromHand && combat.hand.length <= 1) {
+    return run;
+  }
+
   let resolvedTargetUid = targetEnemyUid;
   if (def.target === 'enemy') {
     const aliveEnemies = combat.enemies.filter((e) => e.hp > 0);
@@ -883,7 +1083,11 @@ export function playCardInCombat(
   let playerBlock = combat.playerBlock;
   let sitrusUsed = combat.sitrusUsed;
   const playerStatuses: StatusEffects = { ...combat.playerStatuses };
-  let enemies = combat.enemies.map((e) => ({ ...e, statuses: { ...e.statuses } }));
+  let enemies = combat.enemies.map((e) => ({
+    ...e,
+    statuses: { ...e.statuses },
+    moveCooldowns: { ...(e.moveCooldowns ?? {}) },
+  }));
   let hand = combat.hand.filter((c) => c.uid !== cardUid);
   let drawPile = [...combat.drawPile];
   let discardPile = [...combat.discardPile];
@@ -894,10 +1098,13 @@ export function playCardInCombat(
 
   const wasFireAlreadyPlayed = combat.playedFireThisTurn;
   const wasSkillAlreadyPlayed = combat.playedSkillThisTurn;
+  let exhaustedThisTurn = Boolean(combat.exhaustedThisTurn);
+  let extraDrawFromExhaust = 0;
   const cardsPlayedBefore = combat.cardsPlayedThisTurn;
   const nextCardsPlayed = cardsPlayedBefore + 1;
 
   let pendingSolarBeam = combat.pendingSolarBeam;
+  let pendingPhantomStrike = combat.pendingPhantomStrike ?? null;
   const anyEnemySleeping = enemies.some((e) => e.hp > 0 && e.statuses.sleep > 0);
 
   // 1. Self HP loss (Flare Blitz / Belly Drum)
@@ -1065,7 +1272,24 @@ export function playCardInCombat(
     }
     if (purged.length > 0) {
       hand = remainingHand;
-      exhaustPile.push(...purged);
+      const exRes = exhaustCardsWithHooks(
+        purged,
+        exhaustPile,
+        enemies,
+        playerBlock,
+        playerStatuses,
+        stage,
+        run.items,
+        exhaustedThisTurn,
+        true,
+        popups,
+        log,
+        hitEnemyUids
+      );
+      playerBlock = exRes.playerBlock;
+      enemies = exRes.enemies;
+      exhaustedThisTurn = exRes.exhaustedThisTurn;
+      extraDrawFromExhaust += exRes.bonusDraws;
       popups.push({
         id: nextEventId(),
         targetId: 'player',
@@ -1079,11 +1303,141 @@ export function playCardInCombat(
       });
     }
   }
+
+  // 灵魂吞噬：默认消耗最左侧的 X 张其他手牌
+  if (vals.exhaustLeftmostFromHand && hand.length > 0) {
+    const count = Math.min(vals.exhaustLeftmostFromHand, hand.length);
+    const toExhaust = hand.slice(0, count);
+    hand = hand.slice(count);
+    const exRes = exhaustCardsWithHooks(
+      toExhaust,
+      exhaustPile,
+      enemies,
+      playerBlock,
+      playerStatuses,
+      stage,
+      run.items,
+      exhaustedThisTurn,
+      true,
+      popups,
+      log,
+      hitEnemyUids
+    );
+    playerBlock = exRes.playerBlock;
+    enemies = exRes.enemies;
+    exhaustedThisTurn = exRes.exhaustedThisTurn;
+    extraDrawFromExhaust += exRes.bonusDraws;
+    log.push({
+      id: nextEventId(),
+      text: `👻「${def.name}」消耗了最左侧手牌「${toExhaust.map((c) => getCardDef(c.defId).name).join('、')}」！`,
+      tone: 'system',
+    });
+  }
+
+  // 灵骚：消耗手牌中所有其他牌，并按消耗数量造成高额伤害
+  let poltergeistExhaustedCount = 0;
+  if (vals.exhaustAllOtherHandDmgPerCard !== undefined) {
+    poltergeistExhaustedCount = hand.length;
+    if (hand.length > 0) {
+      const toExhaust = [...hand];
+      hand = [];
+      const exRes = exhaustCardsWithHooks(
+        toExhaust,
+        exhaustPile,
+        enemies,
+        playerBlock,
+        playerStatuses,
+        stage,
+        run.items,
+        exhaustedThisTurn,
+        true,
+        popups,
+        log,
+        hitEnemyUids
+      );
+      playerBlock = exRes.playerBlock;
+      enemies = exRes.enemies;
+      exhaustedThisTurn = exRes.exhaustedThisTurn;
+      extraDrawFromExhaust += exRes.bonusDraws;
+      log.push({
+        id: nextEventId(),
+        text: `👻「${def.name}」一口气消耗了 ${poltergeistExhaustedCount} 张手牌，引爆海量亡魂！`,
+        tone: 'damage',
+      });
+    }
+  }
+
+  // 影子分身：把衍生 Token 牌「幽影」加入手牌
+  if (vals.addTokenToHand) {
+    let added = 0;
+    for (let t = 0; t < vals.addTokenToHand.count; t++) {
+      if (hand.length >= 10) break;
+      hand.push({
+        uid: nextUid('token'),
+        defId: vals.addTokenToHand.cardId,
+        upgraded: false,
+      });
+      added += 1;
+    }
+    if (added > 0) {
+      const tokenDef = getCardDef(vals.addTokenToHand.cardId);
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: `👤 +${added} ${tokenDef.name}`,
+        color: '#a78bfa',
+      });
+    }
+  }
+
+  if (vals.intangible) {
+    playerStatuses.intangible = (playerStatuses.intangible ?? 0) + vals.intangible;
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: '👻 进入隐形!',
+      color: '#c084fc',
+    });
+  }
+  if (vals.destinyBond) {
+    playerStatuses.destinyBond = true;
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: '💀 同命开启!',
+      color: '#e879f9',
+    });
+  }
   if (vals.sunnyBurnPerTurn) playerStatuses.sunnyBurn += vals.sunnyBurnPerTurn;
   if (vals.extraDrawPerTurn) playerStatuses.tailwindDraw += vals.extraDrawPerTurn;
   if (vals.waterPressurePerTurn) playerStatuses.waterPressurePerTurn += vals.waterPressurePerTurn;
   if (vals.venomMistPerTurn) playerStatuses.venomMist += vals.venomMistPerTurn;
   if (vals.ingrainRegen) playerStatuses.ingrain += vals.ingrainRegen;
+
+  // Delayed Phantom Force strike (NOT interrupted by attacks!)
+  if (vals.delayedPhantomDmg && resolvedTargetUid) {
+    const capturedBonusPct = playerStatuses.nextAttackBonusPct ?? 0;
+    if (capturedBonusPct > 0) {
+      playerStatuses.nextAttackBonusPct = 0;
+    }
+    pendingPhantomStrike = {
+      targetUid: resolvedTargetUid,
+      baseDamage: vals.delayedPhantomDmg,
+      cardName: `${def.name}${card.upgraded ? '+' : ''}`,
+      bonusPct: capturedBonusPct,
+    };
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: `👻 潜灵奇袭蓄力 (${vals.delayedPhantomDmg})`,
+      color: '#c084fc',
+    });
+    log.push({
+      id: nextEventId(),
+      text: `👻 潜入暗影！本回合隐形，下回合开始自动发动 ${vals.delayedPhantomDmg} 点基础伤害的潜灵奇袭！`,
+      tone: 'system',
+    });
+  }
 
   // Delayed Solar Beam charge (does NOT deal damage now, does NOT wake Sleep!)
   if (vals.delayedSolarBeamDmg && resolvedTargetUid) {
@@ -1178,14 +1532,64 @@ export function playCardInCombat(
   const nextAppliedFrostThisTurn = Boolean(combat.appliedFrostThisTurn || vals.frost);
 
   const runForDmg: RunState = { ...run, hp: nextHp };
-  const combatForDmg: CombatState = { ...combat, enemies, playerBlock, playerStatuses };
+  // Use updated exhaustPile (for Shadow Ball) and snapshot hand count for Poltergeist
+  const combatForDmg: CombatState = {
+    ...combat,
+    enemies,
+    playerBlock,
+    playerStatuses,
+    exhaustPile,
+    hand:
+      vals.exhaustAllOtherHandDmgPerCard !== undefined
+        ? Array.from({ length: poltergeistExhaustedCount }, (_, i) => ({
+            uid: `polter_slot_${i}`,
+            defId: 'shadow_token',
+            upgraded: false,
+          }))
+        : combat.hand,
+  };
   let totalHpDealtForLifesteal = 0;
   let resolvedDirectAttack = false;
 
   for (const idx of targetIndices) {
     if (idx < 0 || !enemies[idx] || enemies[idx].hp <= 0) continue;
 
-    if (vals.damage !== undefined || vals.damageEqualToBlock) {
+    if (vals.fixedTrueDamage !== undefined) {
+      resolvedDirectAttack = true;
+      hitEnemyUids.push(enemies[idx].uid);
+      const res = dealDamageToEnemy(enemies[idx], vals.fixedTrueDamage, popups, log, {
+        ignoreBlock: true,
+        ignorePassives: true,
+        popupLabel: `👻 -${vals.fixedTrueDamage}`,
+        color: '#a855f7',
+      });
+      enemies[idx] = res.enemy;
+      totalHpDealtForLifesteal += res.hpLost;
+    } else if (vals.consumeCurseDmgPerStack !== undefined) {
+      resolvedDirectAttack = true;
+      const curseStacks = enemies[idx].statuses.curse ?? 0;
+      if (curseStacks > 0) {
+        hitEnemyUids.push(enemies[idx].uid);
+        enemies[idx].statuses.curse = 0;
+        const dmg = curseStacks * vals.consumeCurseDmgPerStack;
+        const res = dealDamageToEnemy(enemies[idx], dmg, popups, log, {
+          ignoreBlock: true,
+          popupLabel: `👻 -${dmg} 怨恨`,
+          color: '#c084fc',
+        });
+        enemies[idx] = res.enemy;
+        totalHpDealtForLifesteal += res.hpLost;
+        log.push({
+          id: nextEventId(),
+          text: `👻「${def.name}」引爆了 ${enemies[idx].name} 身上全部 ${curseStacks} 层诅咒，造成 ${dmg} 点真实伤害！`,
+          tone: 'damage',
+        });
+      }
+    } else if (
+      vals.damage !== undefined ||
+      vals.damageEqualToBlock ||
+      (vals.exhaustAllOtherHandDmgPerCard !== undefined && poltergeistExhaustedCount > 0)
+    ) {
       resolvedDirectAttack = true;
       hitEnemyUids.push(enemies[idx].uid);
       for (let h = 0; h < hits; h++) {
@@ -1218,6 +1622,64 @@ export function playCardInCombat(
     }
 
     if (enemies[idx].hp > 0) {
+      if (vals.curse) {
+        applyCurseToEnemy(enemies[idx], vals.curse, run.items, popups);
+      }
+      if (vals.perishSongTurns) {
+        enemies[idx].statuses.perishCount = vals.perishSongTurns;
+        enemies[idx].statuses.perishBaseDmg = vals.perishSongBaseDmg ?? 20;
+        enemies[idx].statuses.perishPerCurse = vals.perishSongPerCurse ?? 3;
+        popups.push({
+          id: nextEventId(),
+          targetId: enemies[idx].uid,
+          text: `🎵 灭亡倒计时 ${vals.perishSongTurns}`,
+          color: '#e879f9',
+        });
+        log.push({
+          id: nextEventId(),
+          text: `🎵 ${enemies[idx].name} 听到了灭亡之歌！${vals.perishSongTurns} 回合后将触发巨额收割！`,
+          tone: 'system',
+        });
+      }
+      if (vals.confuse) {
+        enemies[idx].statuses.confused = (enemies[idx].statuses.confused ?? 0) + vals.confuse;
+        popups.push({
+          id: nextEventId(),
+          targetId: enemies[idx].uid,
+          text: '💫 陷入混乱!',
+          color: '#facc15',
+        });
+        log.push({
+          id: nextEventId(),
+          text: `💫 ${enemies[idx].name} 陷入「混乱」，下一次攻击将改为打自己（50% 伤害）！`,
+          tone: 'system',
+        });
+      }
+      if (vals.sealIntent) {
+        const enemyDef = getEnemyDef(enemies[idx].defId);
+        const sealedMove = enemies[idx].currentMove;
+        const otherMoves = enemyDef.moves.filter((m) => m.id !== sealedMove.id);
+        if (otherMoves.length > 0) {
+          enemies[idx].moveCooldowns = {
+            ...(enemies[idx].moveCooldowns ?? {}),
+            [sealedMove.id]: 2,
+          };
+          const replacement = weightedPickMove(otherMoves);
+          enemies[idx].currentMove = replacement;
+          enemies[idx].moveIndex = enemyDef.moves.findIndex((m) => m.id === replacement.id);
+          popups.push({
+            id: nextEventId(),
+            targetId: enemies[idx].uid,
+            text: `🚫 封印「${sealedMove.name}」`,
+            color: '#c084fc',
+          });
+          log.push({
+            id: nextEventId(),
+            text: `🚫「定身法」封印了 ${enemies[idx].name} 的「${sealedMove.name}」（2回合禁用），迫使其改用「${replacement.name}」！`,
+            tone: 'system',
+          });
+        }
+      }
       if (vals.burn) {
         const applied = adjustThermalStackForThickFat(
           enemies[idx],
@@ -1418,10 +1880,40 @@ export function playCardInCombat(
   }
 
   if (def.exhaust || def.cardType === 'power') {
-    exhaustPile.push(card);
+    const exRes = exhaustCardsWithHooks(
+      [card],
+      exhaustPile,
+      enemies,
+      playerBlock,
+      playerStatuses,
+      stage,
+      run.items,
+      exhaustedThisTurn,
+      true,
+      popups,
+      log,
+      hitEnemyUids
+    );
+    playerBlock = exRes.playerBlock;
+    enemies = exRes.enemies;
+    exhaustedThisTurn = exRes.exhaustedThisTurn;
+    extraDrawFromExhaust += exRes.bonusDraws;
   } else {
     discardPile.push(card);
   }
+
+  // Activate Nether Gate power AFTER the power card itself finishes so it doesn't trigger on itself
+  if (vals.netherGateDmg) {
+    playerStatuses.netherGate = (playerStatuses.netherGate ?? 0) + vals.netherGateDmg;
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: `🌀 冥界之门 +${vals.netherGateDmg}`,
+      color: '#c084fc',
+    });
+  }
+
+  cardsToDraw += extraDrawFromExhaust;
 
   if (cardsToDraw > 0) {
     const drawn = drawCards(drawPile, discardPile, hand, cardsToDraw);
@@ -1472,6 +1964,8 @@ export function playCardInCombat(
     combat.relayTotal,
     combat.trainerName,
     run.ascension,
+    stage,
+    run.items,
     discardPile,
     popups,
     log
@@ -1508,6 +2002,7 @@ export function playCardInCombat(
       playedFireThisTurn: wasFireAlreadyPlayed || def.element === 'fire',
       playedSkillThisTurn: wasSkillAlreadyPlayed || def.cardType === 'skill',
       appliedFrostThisTurn: nextAppliedFrostThisTurn,
+      exhaustedThisTurn,
       cardsPlayedThisTurn: nextCardsPlayed,
       sitrusUsed,
       phase: nextPhase,
@@ -1517,9 +2012,13 @@ export function playCardInCombat(
       relayDefeated: relayRes.relayDefeated,
       relayBanner: relayRes.relayBanner,
       lastAnimKey: combat.lastAnimKey + 1,
-      playerAnim: def.cardType === 'attack' && !vals.delayedSolarBeamDmg ? 'attack' : 'idle',
+      playerAnim:
+        def.cardType === 'attack' && !vals.delayedSolarBeamDmg && !vals.delayedPhantomDmg
+          ? 'attack'
+          : 'idle',
       hitEnemyUids,
       pendingSolarBeam,
+      pendingPhantomStrike,
     },
   };
 }
@@ -1535,6 +2034,7 @@ export function endPlayerTurn(run: RunState): RunState {
   let sitrusUsed = combat.sitrusUsed;
   let playerWasHit = false;
   let pendingSolarBeam = combat.pendingSolarBeam;
+  let pendingPhantomStrike = combat.pendingPhantomStrike ?? null;
   const playerStatuses: StatusEffects = { ...combat.playerStatuses };
   let enemies = combat.enemies.map((e) => ({
     ...e,
@@ -1606,7 +2106,22 @@ export function endPlayerTurn(run: RunState): RunState {
     }
 
     if (hDef.ethereal) {
-      exhaustPile.push(hCard);
+      const exRes = exhaustCardsWithHooks(
+        [hCard],
+        exhaustPile,
+        enemies,
+        playerBlock,
+        playerStatuses,
+        stage,
+        run.items,
+        Boolean(combat.exhaustedThisTurn),
+        false,
+        popups,
+        log,
+        hitEnemyUids
+      );
+      playerBlock = exRes.playerBlock;
+      enemies = exRes.enemies;
       log.push({
         id: nextEventId(),
         text: `👻 手牌中的「${hDef.name}」在回合结束时自动消耗了。`,
@@ -1767,87 +2282,135 @@ export function endPlayerTurn(run: RunState): RunState {
       }
 
       if (move.damage) {
-        // 被敌人攻击直接打断日光束蓄力！（睡眠/冰冻跳过攻击则不会打断）
-        if (pendingSolarBeam) {
-          pendingSolarBeam = null;
-          popups.push({
-            id: nextEventId(),
-            targetId: 'player',
-            text: '💥 日光束被打断!',
-            color: '#f87171',
-          });
+        // 混乱机制：敌人的下一次攻击改为打自己（50%伤害），不消耗隐形，不打断日光束！
+        if ((enemy.statuses.confused ?? 0) > 0) {
+          enemy.statuses.confused = Math.max(0, (enemy.statuses.confused ?? 0) - 1);
+          const hits = move.hits ?? 1;
+          for (let h = 0; h < hits; h++) {
+            if (enemy.hp <= 0) break;
+            const baseAttack = computeEnemyIntentDamage(
+              enemy,
+              createEmptyStatuses(),
+              move,
+              run.ascension,
+              enemies
+            );
+            const selfDmg = Math.max(1, Math.floor(baseAttack * 0.5));
+            const selfRes = dealDamageToEnemy(enemy, selfDmg, popups, log, {
+              isDirectAttack: true,
+              popupLabel: `💫 自伤 -${selfDmg}`,
+              color: '#facc15',
+            });
+            enemy = selfRes.enemy;
+            hitEnemyUids.push(enemy.uid);
+          }
           log.push({
             id: nextEventId(),
-            text: `💥 遭到 ${enemy.name} 攻击，日光束蓄力被打断取消了！`,
-            tone: 'damage',
+            text: `💫 ${enemy.name} 陷入混乱，招式打在了自己身上！`,
+            tone: 'system',
           });
-        }
-        const hits = move.hits ?? 1;
-        for (let h = 0; h < hits; h++) {
-          if (nextHp <= 0) break;
-          const dmg = computeEnemyIntentDamage(enemy, playerStatuses, move, run.ascension, enemies);
-          let remaining = dmg;
-          if (playerBlock > 0) {
-            const absorbed = Math.min(playerBlock, remaining);
-            playerBlock -= absorbed;
-            remaining -= absorbed;
-          }
-          if (remaining > 0) {
-            nextHp -= remaining;
-            playerWasHit = true;
+        } else {
+          // 被敌人攻击直接打断日光束蓄力！（睡眠/冰冻/混乱跳过攻击则不会打断）
+          if (pendingSolarBeam) {
+            pendingSolarBeam = null;
             popups.push({
               id: nextEventId(),
               targetId: 'player',
-              text: `-${remaining}`,
-              color: '#ef4444',
+              text: '💥 日光束被打断!',
+              color: '#f87171',
             });
-
-            if (nextHp <= 0 && run.items.includes('focus_sash') && !focusSashUsed) {
-              nextHp = 1;
-              playerBlock += 12;
-              focusSashUsed = true;
-              log.push({
-                id: nextEventId(),
-                text: '气势披带发动！以 1 HP 撑住致命一击并获得 12 点格挡！',
-                tone: 'heal',
-              });
+            log.push({
+              id: nextEventId(),
+              text: `💥 遭到 ${enemy.name} 攻击，日光束蓄力被打断取消了！`,
+              tone: 'damage',
+            });
+          }
+          const hits = move.hits ?? 1;
+          for (let h = 0; h < hits; h++) {
+            if (nextHp <= 0) break;
+            let dmg = computeEnemyIntentDamage(enemy, playerStatuses, move, run.ascension, enemies);
+            if ((playerStatuses.intangible ?? 0) > 0 && dmg > 1) {
+              dmg = 1;
+            }
+            let remaining = dmg;
+            if (playerBlock > 0) {
+              const absorbed = Math.min(playerBlock, remaining);
+              playerBlock -= absorbed;
+              remaining -= absorbed;
+            }
+            if (remaining > 0) {
+              nextHp -= remaining;
+              playerWasHit = true;
               popups.push({
                 id: nextEventId(),
                 targetId: 'player',
-                text: '气势披带!',
-                color: '#facc15',
+                text: (playerStatuses.intangible ?? 0) > 0 ? `-1 (隐形)` : `-${remaining}`,
+                color: '#ef4444',
               });
-            } else {
-              const sitrusCheck = checkSitrusBerry(
-                nextHp,
-                run.maxHp,
-                run.items,
-                sitrusUsed,
-                popups,
-                log
-              );
-              nextHp = sitrusCheck.hp;
-              sitrusUsed = sitrusCheck.sitrusUsed;
-            }
-          } else {
-            popups.push({
-              id: nextEventId(),
-              targetId: 'player',
-              text: '完全格挡',
-              color: '#60a5fa',
-            });
-          }
 
-          // Rocky Helmet + Mirror Coat (tempThorns) counter-damage!
-          const counterDmg =
-            (run.items.includes('rocky_helmet') ? 4 : 0) + playerStatuses.tempThorns;
-          if (counterDmg > 0 && enemy.hp > 0) {
-            const thornRes = dealDamageToEnemy(enemy, counterDmg, popups, log, {
-              popupLabel: `-${counterDmg} 反弹`,
-              color: '#38bdf8',
-            });
-            enemy = thornRes.enemy;
-            hitEnemyUids.push(enemy.uid);
+              // 同命：实际受到的每一段攻击生命伤害原数反弹给攻击者！
+              if (playerStatuses.destinyBond && enemy.hp > 0) {
+                const bondRes = dealDamageToEnemy(enemy, remaining, popups, log, {
+                  ignoreBlock: true,
+                  popupLabel: `💀 同命 -${remaining}`,
+                  color: '#e879f9',
+                });
+                enemy = bondRes.enemy;
+                hitEnemyUids.push(enemy.uid);
+                log.push({
+                  id: nextEventId(),
+                  text: `💀「同命」生效！将 ${remaining} 点伤害原数反弹给了 ${enemy.name}！`,
+                  tone: 'damage',
+                });
+              }
+
+              if (nextHp <= 0 && run.items.includes('focus_sash') && !focusSashUsed) {
+                nextHp = 1;
+                playerBlock += 12;
+                focusSashUsed = true;
+                log.push({
+                  id: nextEventId(),
+                  text: '气势披带发动！以 1 HP 撑住致命一击并获得 12 点格挡！',
+                  tone: 'heal',
+                });
+                popups.push({
+                  id: nextEventId(),
+                  targetId: 'player',
+                  text: '气势披带!',
+                  color: '#facc15',
+                });
+              } else {
+                const sitrusCheck = checkSitrusBerry(
+                  nextHp,
+                  run.maxHp,
+                  run.items,
+                  sitrusUsed,
+                  popups,
+                  log
+                );
+                nextHp = sitrusCheck.hp;
+                sitrusUsed = sitrusCheck.sitrusUsed;
+              }
+            } else {
+              popups.push({
+                id: nextEventId(),
+                targetId: 'player',
+                text: '完全格挡',
+                color: '#60a5fa',
+              });
+            }
+
+            // Rocky Helmet + Mirror Coat (tempThorns) counter-damage!
+            const counterDmg =
+              (run.items.includes('rocky_helmet') ? 4 : 0) + playerStatuses.tempThorns;
+            if (counterDmg > 0 && enemy.hp > 0) {
+              const thornRes = dealDamageToEnemy(enemy, counterDmg, popups, log, {
+                popupLabel: `-${counterDmg} 反弹`,
+                color: '#38bdf8',
+              });
+              enemy = thornRes.enemy;
+              hitEnemyUids.push(enemy.uid);
+            }
           }
         }
       }
@@ -2001,6 +2564,28 @@ export function endPlayerTurn(run: RunState): RunState {
       }
     }
 
+    // 灭亡之歌倒计时结算（归零时无视格挡结算基础+诅咒×3，不消诅咒）
+    if (enemy.hp > 0 && (enemy.statuses.perishCount ?? 0) > 0) {
+      enemy.statuses.perishCount = Math.max(0, (enemy.statuses.perishCount ?? 0) - 1);
+      if (enemy.statuses.perishCount === 0) {
+        const perishDmg =
+          (enemy.statuses.perishBaseDmg || 20) +
+          (enemy.statuses.curse ?? 0) * (enemy.statuses.perishPerCurse || 3);
+        const perishRes = dealDamageToEnemy(enemy, perishDmg, popups, log, {
+          ignoreBlock: true,
+          popupLabel: `🎵 灭亡 -${perishDmg}!`,
+          color: '#e879f9',
+        });
+        enemy = perishRes.enemy;
+        hitEnemyUids.push(enemy.uid);
+        log.push({
+          id: nextEventId(),
+          text: `🎵 灭亡之歌倒计时归零！对 ${enemy.name} 造成了 ${perishDmg} 点终结真伤！`,
+          tone: 'damage',
+        });
+      }
+    }
+
     if (enemy.statuses.weak > 0) enemy.statuses.weak -= 1;
     if (enemy.statuses.vulnerable > 0) enemy.statuses.vulnerable -= 1;
     if (!justThawedThisTurn && (enemy.statuses.freezeImmune ?? 0) > 0) {
@@ -2045,6 +2630,8 @@ export function endPlayerTurn(run: RunState): RunState {
     combat.relayTotal,
     combat.trainerName,
     run.ascension,
+    stage,
+    run.items,
     discardPile,
     popups,
     log
@@ -2089,6 +2676,8 @@ export function endPlayerTurn(run: RunState): RunState {
   if (playerStatuses.vulnerable > 0) playerStatuses.vulnerable -= 1;
   playerStatuses.tempThorns = 0;
   playerStatuses.nextAttackBonusPct = 0;
+  playerStatuses.intangible = 0;
+  playerStatuses.destinyBond = false;
 
   // 阿渡 · 快龙【多重鳞片】：每回合重置，本回合首次受伤减半！
   for (let i = 0; i < enemies.length; i++) {
@@ -2148,6 +2737,8 @@ export function endPlayerTurn(run: RunState): RunState {
       combat.relayTotal,
       combat.trainerName,
       run.ascension,
+      stage,
+      run.items,
       discardPile,
       popups,
       log
@@ -2190,6 +2781,109 @@ export function endPlayerTurn(run: RunState): RunState {
           playerAnim: 'attack',
           hitEnemyUids,
           pendingSolarBeam: null,
+          pendingPhantomStrike: null,
+        },
+      };
+    }
+  }
+
+  // 延迟潜灵奇袭自动发射（隐形状态不可被打断！）
+  if (pendingPhantomStrike) {
+    let targetIdx = enemies.findIndex(
+      (e) => e.uid === pendingPhantomStrike!.targetUid && e.hp > 0
+    );
+    if (targetIdx === -1) {
+      targetIdx = enemies.findIndex((e) => e.hp > 0);
+    }
+    if (targetIdx !== -1) {
+      let dmg =
+        pendingPhantomStrike.baseDamage +
+        playerStatuses.strength +
+        stage.allAttackFlatBonus +
+        (run.items.includes('spell_tag') ? 2 : 0) +
+        ((stage.cursedGhostBonus ?? 0) > 0 && (enemies[targetIdx].statuses.curse ?? 0) > 0
+          ? stage.cursedGhostBonus!
+          : 0) +
+        (run.items.includes('life_orb') ? 3 : 0) +
+        ((combat.isBossFight || combat.isEliteFight) && run.items.includes('expert_belt') ? 3 : 0);
+      if (pendingPhantomStrike.bonusPct && pendingPhantomStrike.bonusPct > 0) {
+        dmg = Math.floor(dmg * (1 + pendingPhantomStrike.bonusPct / 100));
+      }
+      if (hasAliveNoGuard(enemies)) {
+        dmg = Math.round(dmg * 1.2);
+      }
+      if (playerStatuses.weak > 0) dmg = Math.floor(dmg * 0.75);
+      if (enemies[targetIdx].statuses.vulnerable > 0) dmg = Math.floor(dmg * 1.5);
+      dmg = Math.max(0, dmg);
+
+      const phantomRes = dealDamageToEnemy(enemies[targetIdx], dmg, popups, log, {
+        isDirectAttack: true,
+        popupLabel: `👻 -${dmg}!`,
+        color: '#c084fc',
+      });
+      enemies[targetIdx] = phantomRes.enemy;
+      hitEnemyUids.push(enemies[targetIdx].uid);
+      solarFired = true;
+      log.push({
+        id: nextEventId(),
+        text: `👻「${pendingPhantomStrike.cardName}」从暗影中现身突袭，对 ${enemies[targetIdx].name} 造成 ${dmg} 点伤害！`,
+        tone: 'damage',
+      });
+    }
+    pendingPhantomStrike = null;
+
+    const postPhantomRelay = maybeAdvanceTrainerRelay(
+      enemies,
+      relayRes.relayQueue,
+      relayRes.relayDefeated,
+      combat.relayTotal,
+      combat.trainerName,
+      run.ascension,
+      stage,
+      run.items,
+      discardPile,
+      popups,
+      log
+    );
+    enemies = postPhantomRelay.enemies;
+    relayRes.relayQueue = postPhantomRelay.relayQueue;
+    relayRes.relayDefeated = postPhantomRelay.relayDefeated;
+    if (postPhantomRelay.relayBanner) {
+      relayRes.relayBanner = postPhantomRelay.relayBanner;
+    }
+
+    const phantomClearedAll =
+      enemies.every((e) => e.hp <= 0) && relayRes.relayQueue.length === 0;
+    if (phantomClearedAll) {
+      nextHp = applyPostVictoryHeals(run, nextHp, log);
+      return {
+        ...run,
+        hp: nextHp,
+        stats: {
+          ...run.stats,
+          enemiesDefeated: run.stats.enemiesDefeated + newlyDefeated + 1,
+          elitesDefeated: run.stats.elitesDefeated + (combat.isEliteFight ? 1 : 0),
+        },
+        combat: {
+          ...combat,
+          enemies,
+          hand: [],
+          discardPile,
+          exhaustPile,
+          playerBlock: 0,
+          focusSashUsed,
+          sitrusUsed,
+          phase: 'victory',
+          log: log.slice(-20),
+          popups,
+          relayQueue: relayRes.relayQueue,
+          relayDefeated: relayRes.relayDefeated,
+          relayBanner: relayRes.relayBanner,
+          lastAnimKey: combat.lastAnimKey + 1,
+          playerAnim: 'attack',
+          hitEnemyUids,
+          pendingSolarBeam: null,
+          pendingPhantomStrike: null,
         },
       };
     }
@@ -2260,6 +2954,7 @@ export function endPlayerTurn(run: RunState): RunState {
       playedFireThisTurn: false,
       playedSkillThisTurn: false,
       appliedFrostThisTurn: false,
+      exhaustedThisTurn: false,
       cardsPlayedThisTurn: 0,
       focusSashUsed,
       sitrusUsed,
@@ -2273,6 +2968,7 @@ export function endPlayerTurn(run: RunState): RunState {
       playerAnim: solarFired ? 'attack' : playerWasHit ? 'hit' : 'idle',
       hitEnemyUids,
       pendingSolarBeam: null,
+      pendingPhantomStrike: null,
     },
   };
 }

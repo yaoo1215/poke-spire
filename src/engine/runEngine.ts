@@ -199,11 +199,26 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
   let evolutionCardChoices = undefined;
   let advanceToAct: number | undefined;
   let fullHealApplied = false;
+  let postBossHealRatio: number | undefined;
+  let postBossHealAmount: number | undefined;
   let unlockRedChallenge = false;
 
-  // 打前三位天王：每次打完回满状态 + 进化（必出至少 1～2 张稀有）+ 推进到下一区域
+  const asc = getAscensionInfo(run.ascension);
+  const applyBossHealPolicy = (forceFull = false) => {
+    const ratio = forceFull ? 1 : asc.bossHealMissingRatio;
+    postBossHealRatio = ratio;
+    if (ratio >= 1) {
+      fullHealApplied = true;
+      postBossHealAmount = Math.max(0, run.maxHp - run.hp);
+    } else {
+      fullHealApplied = false;
+      postBossHealAmount = Math.round(Math.max(0, run.maxHp - run.hp) * ratio);
+    }
+  };
+
+  // 打前三位天王：战后按难度回复生命（Lv.0~4 回满，Lv.5 回复 60% 已损生命）+ 进化 + 推进到下一区域
   if (combat.nodeType === 'boss_lorelei') {
-    fullHealApplied = true;
+    applyBossHealPolicy(false);
     advanceToAct = 2;
     if (run.stageIndex < 1) {
       pendingEvolutionToStage = 1;
@@ -215,7 +230,7 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
       );
     }
   } else if (combat.nodeType === 'boss_bruno') {
-    fullHealApplied = true;
+    applyBossHealPolicy(false);
     advanceToAct = 3;
     if (run.stageIndex < 2) {
       pendingEvolutionToStage = 2;
@@ -227,7 +242,7 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
       );
     }
   } else if (combat.nodeType === 'boss_agatha') {
-    fullHealApplied = true;
+    applyBossHealPolicy(false);
     advanceToAct = 4;
     if (run.stageIndex < 3) {
       pendingEvolutionToStage = 3; // Mega 觉醒!
@@ -239,10 +254,10 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
       );
     }
   } else if (combat.nodeType === 'boss_lance') {
-    fullHealApplied = true;
+    applyBossHealPolicy(false);
   } else if (combat.nodeType === 'boss_champion') {
-    fullHealApplied = true;
-    const asc = getAscensionInfo(run.ascension);
+    // 迎战赤红前始终全额回满生命！
+    applyBossHealPolicy(true);
     if (asc.unlocksRed) {
       unlockRedChallenge = true;
     }
@@ -256,6 +271,8 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
     cardClaimed: false,
     itemClaimed: !itemReward,
     fullHealApplied,
+    postBossHealRatio,
+    postBossHealAmount,
     pendingEvolutionToStage,
     evolutionCardChoices,
     advanceToAct,
@@ -417,8 +434,13 @@ export function applyEvolution(run: RunState, chosenCardDefId?: string): RunStat
       : { ...run, screen: 'map', reward: null, combat: null };
   }
 
+  const asc = getAscensionInfo(run.ascension);
   const nextStage = getPokemonStage(run.pokemonLineId, targetStage);
   const newMaxHp = run.maxHp + nextStage.hpGain;
+  const nextHp =
+    asc.bossHealMissingRatio >= 1
+      ? newMaxHp
+      : Math.min(newMaxHp, run.hp + nextStage.hpGain);
 
   const nextDeck = chosenCardDefId
     ? [...run.deck, createCardInstance(chosenCardDefId)]
@@ -428,8 +450,7 @@ export function applyEvolution(run: RunState, chosenCardDefId?: string): RunStat
     ...run,
     stageIndex: targetStage,
     maxHp: newMaxHp,
-    // 打完前三个天王进化时满血整装出发！
-    hp: newMaxHp,
+    hp: nextHp,
     deck: nextDeck,
     reward: null,
     combat: null,

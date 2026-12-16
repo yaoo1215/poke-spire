@@ -327,11 +327,15 @@ export const RewardScreen: React.FC<RewardScreenProps> = ({
     <main className="panel-screen">
       <div className="surface-box" style={{ textAlign: 'center' }}>
         <h2 style={{ margin: '0 0 6px' }}>战斗胜利！领取战利品</h2>
-        {reward.fullHealApplied && (
+        {reward.fullHealApplied ? (
           <div className="full-heal-banner">
             ✨ 击败天王级强敌！宝可梦生命与全部异常状态已完全恢复！
           </div>
-        )}
+        ) : reward.postBossHealRatio && reward.postBossHealRatio < 1 ? (
+          <div className="full-heal-banner">
+            ✨ 击败天王强敌！Lv.{run.ascension} 试炼规则下回复了 {Math.round(reward.postBossHealRatio * 100)}% 已损失生命（+{reward.postBossHealAmount ?? 0} HP）！
+          </div>
+        ) : null}
 
         <div
           style={{
@@ -703,7 +707,11 @@ export const EvolutionScreen: React.FC<EvolutionScreenProps> = ({
             fontSize: 13,
           }}
         >
-          <strong>最大生命 +{toStage.hpGain}，并全额回满生命值进入下一区域！</strong>
+          <strong>
+            {getAscensionInfo(run.ascension).bossHealMissingRatio >= 1
+              ? `最大生命 +${toStage.hpGain}，并全额回满生命值进入下一区域！`
+              : `最大生命 +${toStage.hpGain}（同步提升当前生命 +${toStage.hpGain}），进入下一区域！`}
+          </strong>
           <span>
             特性升级为【{toStage.abilityName}】：{toStage.abilityDesc}
           </span>

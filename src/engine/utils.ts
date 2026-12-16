@@ -49,5 +49,13 @@ export function createEmptyStatuses(): StatusEffects {
     sleep: 0,
     nextTurnEnergy: 0,
     nextAttackBonusPct: 0,
+    curse: 0,
+    confused: 0,
+    perishCount: 0,
+    perishBaseDmg: 0,
+    perishPerCurse: 0,
+    intangible: 0,
+    destinyBond: false,
+    netherGate: 0,
   };
 }
