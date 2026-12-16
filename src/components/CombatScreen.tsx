@@ -7,6 +7,7 @@ import {
   computeEnemyIntentDamage,
   getCardCost,
   getCardValues,
+  getEffectiveEnemyHits,
   getFrostThreshold,
   isBlazeActive,
 } from '../engine/combatEngine';
@@ -18,6 +19,7 @@ import { PokemonSprite } from './PokemonSprite';
 interface CombatScreenProps {
   run: RunState;
   onPlayCard: (cardUid: string, targetEnemyUid?: string) => void;
+  onResolveScry: (discardUids: string[]) => void;
   onEndTurn: () => void;
   onClaimVictory: () => void;
 }
@@ -25,6 +27,7 @@ interface CombatScreenProps {
 export const CombatScreen: React.FC<CombatScreenProps> = ({
   run,
   onPlayCard,
+  onResolveScry,
   onEndTurn,
   onClaimVictory,
 }) => {
@@ -32,6 +35,11 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
   const stage = getPokemonStage(run.pokemonLineId, run.stageIndex);
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [pileView, setPileView] = useState<'draw' | 'discard' | 'exhaust' | null>(null);
+  const [scryDiscardUids, setScryDiscardUids] = useState<string[]>([]);
+
+  useEffect(() => {
+    setScryDiscardUids([]);
+  }, [combat.pendingScry]);
 
   const aliveEnemies = combat.enemies.filter((e) => e.hp > 0);
   const selectedCard = combat.hand.find((c) => c.uid === selectedUid) ?? null;
@@ -42,7 +50,12 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === 'e' && combat.phase === 'player_turn' && !pileView) {
+      if (
+        e.key.toLowerCase() === 'e' &&
+        combat.phase === 'player_turn' &&
+        !pileView &&
+        !combat.pendingScry
+      ) {
         onEndTurn();
       }
       if (e.key === 'Escape') {
@@ -52,7 +65,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [combat.phase, onEndTurn, pileView]);
+  }, [combat.phase, combat.pendingScry, onEndTurn, pileView]);
 
   const handleCardClick = (card: CardInstance) => {
     if (combat.phase !== 'player_turn') return;
@@ -82,6 +95,17 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
   };
 
   const renderIntent = (enemy: EnemyInstance) => {
+    if ((enemy.statuses.dominionStun ?? 0) > 0) {
+      return (
+        <div
+          className="intent-pill"
+          style={{ borderColor: 'rgba(250, 204, 21, 0.75)', color: '#fef08a' }}
+          title="绝对支配压制：跳过本回合行动"
+        >
+          <span>👑 绝对支配 · 无法行动</span>
+        </div>
+      );
+    }
     if (enemy.statuses.frozen > 0) {
       return (
         <div className="intent-pill defend" title="冰冻状态：下回合跳过行动，受击不解冻">
@@ -110,7 +134,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
       run.ascension,
       combat.enemies
     );
-    const hits = move.hits ?? 1;
+    const hits = getEffectiveEnemyHits(enemy, move);
     const statusSuffix = move.addStatusCard
       ? ` · +${move.addStatusCard.count}${getCardDef(move.addStatusCard.cardId).name}`
       : '';
@@ -170,6 +194,10 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
       liveSuffix = ' · +10盾/回合';
     } else if (enemy.passive.id === 'thick_fat') {
       liveSuffix = ' · 烧/霜减半';
+    } else if (enemy.passive.id === 'psychic_barrier') {
+      liveSuffix = ' · +12盾/回合';
+    } else if (enemy.passive.id === 'mind_control') {
+      liveSuffix = ` ${enemy.passiveCounter ?? 0}/3 · +12盾`;
     }
 
     const inactive = enemy.passive.id === 'multiscale' && !enemy.multiscaleReady;
@@ -344,6 +372,28 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                 💀 同命
               </span>
             )}
+            {(combat.playerStatuses.psyPower ?? 0) > 0 && (
+              <span
+                className="status-chip poison"
+                title={`每层念力使下张攻击牌伤害 +${3 + (combat.playerStatuses.psyPowerPerStackBonus ?? 0)}`}
+              >
+                🔮 念力 {combat.playerStatuses.psyPower} (+
+                {combat.playerStatuses.psyPower *
+                  (3 + (combat.playerStatuses.psyPowerPerStackBonus ?? 0))}
+                伤)
+              </span>
+            )}
+            {(combat.playerStatuses.autoScryPerTurn ?? 0) > 0 && (
+              <span className="status-chip sleep">
+                👁️ 全知 占卜{combat.playerStatuses.autoScryPerTurn}/伤
+                {combat.playerStatuses.scryDiscardDmg}
+              </span>
+            )}
+            {(combat.playerStatuses.psyPowerPerStackBonus ?? 0) > 0 && (
+              <span className="status-chip sunny">
+                ⚡ 超能过载 (+{3 + combat.playerStatuses.psyPowerPerStackBonus}/层)
+              </span>
+            )}
             {(combat.playerStatuses.netherGate ?? 0) > 0 && (
               <span className="status-chip poison" title="每消耗 1 张牌对随机敌人造成伤害">
                 🌀 冥界 +{combat.playerStatuses.netherGate}
@@ -425,7 +475,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
 
                 <div
                   key={`${enemy.uid}-${combat.lastAnimKey}`}
-                  className={`sprite-stage ${enemy.isBoss || enemy.isElite ? 'boss' : ''} ${wasHit ? 'anim-hit-shake' : ''}`}
+                  className={`sprite-stage ${enemy.isBoss || enemy.isElite ? 'boss' : ''} ${enemy.isMirror ? 'mirror-enemy-sprite' : ''} ${wasHit ? 'anim-hit-shake' : ''}`}
                 >
                   <div className="popup-stack">
                     {enemyPopups.map((p) => (
@@ -462,6 +512,14 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                 </div>
 
                 <div className="status-row">
+                  {(enemy.statuses.suppression ?? 0) > 0 && (
+                    <span
+                      className="status-chip sleep"
+                      title="本回合降低目标每次攻击伤害，敌人行动后清零"
+                    >
+                      🌀 威压 -{enemy.statuses.suppression}伤
+                    </span>
+                  )}
                   {(enemy.statuses.curse ?? 0) > 0 && (
                     <span
                       className="status-chip poison"
@@ -698,6 +756,73 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
           cards={combat.exhaustPile}
           onClose={() => setPileView(null)}
         />
+      )}
+      {combat.pendingScry && (
+        <div className="modal-backdrop">
+          <div className="modal-panel scry-modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ textAlign: 'center', marginBottom: 14 }}>
+              <div className="title-badge" style={{ borderColor: '#e879f9', color: '#f5d0fe' }}>
+                🔮 占卜 · {combat.pendingScry.sourceLabel}
+              </div>
+              <h3 style={{ margin: '4px 0' }}>
+                检视抽牌堆顶 {combat.pendingScry.cards.length} 张牌
+              </h3>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
+                点击选中想要<strong>丢弃进弃牌堆</strong>的卡牌，其余将按顺序保留在抽牌堆顶
+                {combat.pendingScry.drawAfter > 0
+                  ? `（随后抽 ${combat.pendingScry.drawAfter} 张牌）`
+                  : ''}
+                。
+              </p>
+            </div>
+
+            <div className="cards-grid" style={{ marginBottom: 18 }}>
+              {combat.pendingScry.cards.map((card) => {
+                const marked = scryDiscardUids.includes(card.uid);
+                return (
+                  <div
+                    key={card.uid}
+                    className={`scry-card-wrap ${marked ? 'marked-discard' : ''}`}
+                  >
+                    <CardView
+                      card={card}
+                      playable
+                      canAfford
+                      selected={marked}
+                      onClick={() =>
+                        setScryDiscardUids((prev) =>
+                          prev.includes(card.uid)
+                            ? prev.filter((id) => id !== card.uid)
+                            : [...prev, card.uid]
+                        )
+                      }
+                    />
+                    <div className={`scry-status-tag ${marked ? 'discard' : 'keep'}`}>
+                      {marked ? '🗑️ 将丢弃' : '⬆️ 留牌堆顶'}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="title-actions">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => onResolveScry([])}
+              >
+                全部保留
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => onResolveScry(scryDiscardUids)}
+              >
+                确认占卜（丢弃 {scryDiscardUids.length} 张）
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </main>
   );

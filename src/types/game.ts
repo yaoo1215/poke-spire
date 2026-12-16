@@ -10,6 +10,7 @@ export type PokemonType =
   | 'electric'
   | 'rock'
   | 'ghost'
+  | 'psychic'
   | 'status';
 
 export type CardType = 'attack' | 'skill' | 'power' | 'status';
@@ -43,7 +44,10 @@ export type ArchetypeTag =
   | '催眠'
   | '亡魂'
   | '诅咒'
-  | '幻影';
+  | '幻影'
+  | '占卜'
+  | '念力'
+  | '威压';
 
 export interface CardValues {
   damage?: number;
@@ -117,6 +121,30 @@ export interface CardValues {
   delayedPhantomDmg?: number;
   destinyBond?: boolean;
   netherGateDmg?: number;
+  // Psychic / Mewtwo mechanics
+  scry?: number;
+  psyPower?: number;
+  discardLeftmostUpTo?: number;
+  blockPerDiscard?: number;
+  psyPowerPerDiscard?: number;
+  copyNonRareToDrawTop?: boolean;
+  copyDiscountToZero?: boolean;
+  autoScryPerTurn?: number;
+  scryDiscardDmg?: number;
+  bonusPsyPowerIfTargetSuppressed?: number;
+  doublePsyPowerScaling?: boolean;
+  ignoreEnemyBlock?: boolean;
+  refundEnergyOnKill?: number;
+  keepPsyPower?: boolean;
+  drawIfPsyPowerAtLeast?: number;
+  damagePerHandCard?: number;
+  psyPowerPerStackBonus?: number;
+  retainPsyPowerCap?: number;
+  suppress?: number;
+  suppressAllEnemies?: number;
+  reduceAttackHitsOrVuln?: boolean;
+  convertEnemyIntentToSuppress?: boolean;
+  stunIfAttackReducedToZero?: boolean;
 }
 
 export interface CardDefinition {
@@ -143,6 +171,7 @@ export interface CardInstance {
   uid: string;
   defId: string;
   upgraded: boolean;
+  combatCostOverride?: number;
 }
 
 export interface StatusEffects {
@@ -180,6 +209,15 @@ export interface StatusEffects {
   intangible: number; // Player: reduces every incoming attack hit to 1 during enemy turn
   destinyBond: boolean; // Player: reflects actual HP damage taken from each hit back to attacker
   netherGate: number; // Player power: deals X dmg to random alive enemy on every card exhaust
+  // Psychic / Mewtwo mechanics
+  psyPower: number; // Player: next attack gains +3 (+5/+6 with overload) per stack
+  psyPowerPerStackBonus: number; // Player power: extra dmg per psyPower stack (+2/+3)
+  retainPsyPowerCap: number; // Player power: retains up to X psyPower at end of turn
+  autoScryPerTurn: number; // Player power: Scry X at start of each turn
+  scryDiscardDmg: number; // Player power: deal X dmg to random enemy per card discarded in Scry
+  suppression: number; // Enemy: reduces attack damage by X this turn
+  hitPenalty: number; // Enemy: reduces multi-hit count this turn (min 1)
+  dominionStun: number; // Enemy: skips next turn (from Absolute Dominion)
 }
 
 export interface PokemonStage {
@@ -208,6 +246,11 @@ export interface PokemonStage {
   cursedGhostBonus?: number;
   startEnemyCurse?: number;
   intangibleEveryNTurns?: number;
+  // Psychic / Mewtwo line ability
+  turnStartPsyPower?: number;
+  scryDiscardBlock?: number;
+  turnStartExtraDraw?: number;
+  suppressBonus?: number;
 }
 
 export interface PlayablePokemonLine {
@@ -218,6 +261,8 @@ export interface PlayablePokemonLine {
   sharedCardPools: CardPoolId[];
   signatureCardPool: CardPoolId;
   starterDeckDefIds: string[];
+  branchEvolutionStages?: number[]; // e.g., [1, 2] for Mega Mewtwo X vs Mega Mewtwo Y
+  singleEvolutionOnly?: boolean;
   stages: PokemonStage[];
 }
 
@@ -236,7 +281,9 @@ export type EnemyPassiveId =
   | 'cursed_body'
   | 'multiscale'
   | 'torrent_armor'
-  | 'thick_fat';
+  | 'thick_fat'
+  | 'psychic_barrier'
+  | 'mind_control';
 
 export interface EnemyPassiveDef {
   id: EnemyPassiveId;
@@ -304,6 +351,8 @@ export interface EnemyInstance {
   currentMove: EnemyMove;
   isBoss: boolean;
   isElite: boolean;
+  isMirror?: boolean;
+  customMoves?: EnemyMove[];
   passive?: EnemyPassiveDef;
   passiveCounter: number;
   multiscaleReady: boolean;
@@ -334,7 +383,9 @@ export type MapNodeType =
   | 'boss_agatha'
   | 'boss_lance'
   | 'boss_champion'
-  | 'boss_red';
+  | 'boss_red'
+  | 'boss_mirror'
+  | 'boss_mewtwo';
 
 export interface MapNode {
   id: string;
@@ -376,6 +427,9 @@ export interface CombatState {
   playedSkillThisTurn: boolean;
   appliedFrostThisTurn?: boolean;
   exhaustedThisTurn?: boolean;
+  psyPowerGainedThisTurn?: boolean;
+  psychoCutDrawnThisTurn?: boolean;
+  absoluteDominionUsed?: boolean;
   cardsPlayedThisTurn: number;
   focusSashUsed: boolean;
   sitrusUsed: boolean;
@@ -407,6 +461,11 @@ export interface CombatState {
     cardName: string;
     bonusPct?: number;
   } | null;
+  pendingScry?: {
+    cards: CardInstance[];
+    drawAfter: number;
+    sourceLabel: string;
+  } | null;
 }
 
 export interface RewardState {
@@ -420,9 +479,11 @@ export interface RewardState {
   postBossHealRatio?: number;
   postBossHealAmount?: number;
   pendingEvolutionToStage?: number;
+  pendingBranchStages?: number[];
   evolutionCardChoices?: CardDefinition[];
   advanceToAct?: number;
   unlockRedChallenge?: boolean;
+  enterMewtwoDialogue?: 'before_mirror' | 'before_mewtwo';
   nextRarePityOffset?: number;
 }
 
@@ -470,6 +531,7 @@ export interface MetaProgress {
   clearedAscensions: number[];
   unlockedPokemon: string[];
   redDefeated: boolean;
+  mewtwoDefeated?: boolean;
   totalRuns: number;
   totalWins: number;
 }
@@ -485,12 +547,16 @@ export type GameScreen =
   | 'treasure'
   | 'event'
   | 'red_invite'
+  | 'mewtwo_dialogue'
   | 'victory'
   | 'defeat';
 
 export interface RunState {
   screen: GameScreen;
   ascension: number;
+  mewtwoMode?: boolean;
+  mewtwoDialoguePhase?: 'before_mirror' | 'before_mewtwo' | null;
+  defeatedMewtwo?: boolean;
   act: number;
   pokemonLineId: string;
   stageIndex: number;

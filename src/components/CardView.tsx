@@ -26,6 +26,7 @@ const ELEMENT_ICON: Record<PokemonType, string> = {
   electric: '⚡',
   rock: '🪨',
   ghost: '👻',
+  psychic: '🔮',
   status: '⚠️',
 };
 

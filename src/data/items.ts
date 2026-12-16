@@ -173,6 +173,24 @@ export const HELD_ITEMS: Record<string, HeldItemDefinition> = {
     description: '每回合你首次消耗卡牌时，立刻抽 1 张牌。',
     onlyForType: 'ghost',
   },
+
+  // ===== 超能力系专属道具 =====
+  twisted_spoon: {
+    id: 'twisted_spoon',
+    name: '弯曲的汤匙',
+    price: 115,
+    icon: '🥄',
+    description: '所有超能系攻击伤害 +2；每回合首次获得「念力」时额外 +1 层。',
+    onlyForType: 'psychic',
+  },
+  mind_plate: {
+    id: 'mind_plate',
+    name: '神奇石板',
+    price: 125,
+    icon: '🔮',
+    description: '每次「占卜」额外多检视 1 张牌；每回合开始对所有敌人施加 2 层「威压」。',
+    onlyForType: 'psychic',
+  },
 };
 
 export function getHeldItem(id: string): HeldItemDefinition {

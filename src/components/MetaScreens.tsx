@@ -31,11 +31,13 @@ import { PokemonSprite } from './PokemonSprite';
 interface TitleScreenProps {
   selectedStarter: string;
   selectedAscension: number;
+  selectedMewtwoMode: boolean;
   meta: MetaProgress;
   hasSavedRun: boolean;
   savedRunSummary?: string;
   onChangeStarter: (lineId: string) => void;
   onChangeAscension: (level: number) => void;
+  onToggleMewtwoMode: (enabled: boolean) => void;
   onImportBackup: (code: string) => { ok: boolean; message: string };
   onStart: () => void;
   onResume: () => void;
@@ -44,11 +46,13 @@ interface TitleScreenProps {
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   selectedStarter,
   selectedAscension,
+  selectedMewtwoMode,
   meta,
   hasSavedRun,
   savedRunSummary,
   onChangeStarter,
   onChangeAscension,
+  onToggleMewtwoMode,
   onImportBackup,
   onStart,
   onResume,
@@ -57,11 +61,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const [importInput, setImportInput] = useState('');
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
 
-  const ascInfo = getAscensionInfo(selectedAscension);
+  const mewtwoModeUnlocked = meta.redDefeated || meta.clearedAscensions.includes(5);
+  const effectiveAscension = selectedMewtwoMode ? 5 : selectedAscension;
+  const ascInfo = getAscensionInfo(effectiveAscension);
   const canIncrease = selectedAscension < MAX_ASCENSION;
-  const isLocked = selectedAscension > meta.maxUnlockedAscension;
+  const isLocked = !selectedMewtwoMode && selectedAscension > meta.maxUnlockedAscension;
+  const isStarterLocked = !meta.unlockedPokemon.includes(selectedStarter);
   const activeLine = getPokemonLine(selectedStarter);
-  const heroStage = activeLine.stages[meta.redDefeated ? 3 : 2];
+  const heroStage =
+    activeLine.stages[Math.min(activeLine.stages.length - 1, meta.redDefeated ? 3 : 2)];
   const backupCode = exportMetaBackupCode(meta);
 
   const handleCopyCode = async () => {
@@ -109,6 +117,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
           <h1 className="title-heading-clean">宝可梦尖塔</h1>
           <div className="title-meta-row">
+            {meta.mewtwoDefeated && (
+              <span className="meta-crown-pill" style={{ borderColor: '#e879f9', color: '#f5d0fe' }}>
+                🧬 心智支配破除者
+              </span>
+            )}
             {meta.redDefeated && (
               <span className="meta-crown-pill">
                 <Crown size={13} /> 白银山传奇征服者
@@ -122,62 +135,97 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
         </div>
 
-        {/* 3-Starter Selection */}
+        {/* Starter Selection (4 Starters + Unlockable Mewtwo) */}
         <div className="starter-picker" role="radiogroup" aria-label="选择初始宝可梦">
           {STARTER_ORDER.map((id) => {
             const line = getPokemonLine(id);
             const st0 = line.stages[0];
             const active = selectedStarter === id;
+            const locked = !meta.unlockedPokemon.includes(id);
             return (
               <button
                 key={id}
                 type="button"
-                className={`starter-card starter-${line.primaryType} ${active ? 'active' : ''}`}
+                className={`starter-card starter-${line.primaryType} ${active ? 'active' : ''} ${locked ? 'locked' : ''}`}
                 onClick={() => onChangeStarter(id)}
                 aria-pressed={active}
               >
-                <PokemonSprite dexId={st0.dexId} name={st0.name} size={62} />
+                <div style={{ position: 'relative' }}>
+                  <PokemonSprite dexId={st0.dexId} name={st0.name} size={58} />
+                  {locked && (
+                    <span className="starter-lock-badge" title="通关「超梦异变模式」后永久解锁">
+                      <Lock size={12} />
+                    </span>
+                  )}
+                </div>
                 <div className="starter-name">{st0.name}</div>
-                <div className="starter-tag">{line.tagline}</div>
+                <div className="starter-tag">
+                  {locked ? '通关超梦异变解锁' : line.tagline}
+                </div>
               </button>
             );
           })}
         </div>
 
-        {/* Clean Ascension Selector */}
-        <div className="ascension-selector">
-          <button
-            type="button"
-            className="asc-arrow-btn"
-            disabled={selectedAscension <= 0}
-            onClick={() => onChangeAscension(selectedAscension - 1)}
-            aria-label="降低难度"
-          >
-            <ChevronLeft size={18} />
-          </button>
-
-          <div className="asc-center-info">
-            <div className="asc-title">
-              {isLocked && <Lock size={14} />}
-              <span>{ascInfo.name}</span>
-            </div>
-            <div className="asc-desc">
-              {isLocked
-                ? `通关 Lv.${selectedAscension - 1} 冠军青绿后解锁`
-                : ascInfo.summary}
-            </div>
+        {/* Independent Mewtwo Anomaly Mode Switch */}
+        <button
+          type="button"
+          className={`mewtwo-mode-toggle ${selectedMewtwoMode ? 'active' : ''}`}
+          disabled={!mewtwoModeUnlocked}
+          onClick={() => onToggleMewtwoMode(!selectedMewtwoMode)}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span>{mewtwoModeUnlocked ? '🧬' : '🔒'}</span>
+            <strong>超梦异变模式 · 心智支配</strong>
+            <span className={`mode-pill ${selectedMewtwoMode ? 'on' : ''}`}>
+              {!mewtwoModeUnlocked ? '未解锁' : selectedMewtwoMode ? '已开启' : '关闭'}
+            </span>
           </div>
+          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
+            {!mewtwoModeUnlocked
+              ? '击败赤红或通关 Lv.5 后解锁（Lv.5 规则 + 自身镜像战 + 超梦二阶段终战，通关解锁超梦）'
+              : selectedMewtwoMode
+                ? '已启用 Lv.5 试炼规则：对抗被超梦支配的四天王与冠军，随后直面自身镜像与 Mega 超梦 Y！'
+                : '点击开启独立终极挑战模式，击败超梦后永久解锁可选角色【超梦】'}
+          </div>
+        </button>
 
-          <button
-            type="button"
-            className="asc-arrow-btn"
-            disabled={!canIncrease}
-            onClick={() => onChangeAscension(selectedAscension + 1)}
-            aria-label="提高难度"
-          >
-            <ChevronRight size={18} />
-          </button>
-        </div>
+        {/* Clean Ascension Selector */}
+        {!selectedMewtwoMode && (
+          <div className="ascension-selector">
+            <button
+              type="button"
+              className="asc-arrow-btn"
+              disabled={selectedAscension <= 0}
+              onClick={() => onChangeAscension(selectedAscension - 1)}
+              aria-label="降低难度"
+            >
+              <ChevronLeft size={18} />
+            </button>
+
+            <div className="asc-center-info">
+              <div className="asc-title">
+                {isLocked && <Lock size={14} />}
+                <span>{ascInfo.name}</span>
+              </div>
+              <div className="asc-desc">
+                {isLocked
+                  ? `通关 Lv.${selectedAscension - 1} 冠军青绿后解锁`
+                  : ascInfo.summary}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="asc-arrow-btn"
+              disabled={!canIncrease}
+              onClick={() => onChangeAscension(selectedAscension + 1)}
+              aria-label="提高难度"
+            >
+              <ChevronRight size={18} />
+            </button>
+          </div>
+        )}
 
         <div className="title-actions">
           {hasSavedRun && (
@@ -194,13 +242,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             type="button"
             className="btn btn-primary"
             style={{ padding: '12px 34px', fontSize: 15 }}
-            disabled={isLocked}
+            disabled={isLocked || isStarterLocked}
             onClick={onStart}
           >
-            {isLocked
-              ? '难度未解锁'
-              : `选择${activeLine.stages[0].name}出发`}{' '}
-            {!isLocked && <ArrowRight size={17} />}
+            {isStarterLocked
+              ? '通关超梦异变解锁超梦'
+              : isLocked
+                ? '难度未解锁'
+                : selectedMewtwoMode
+                  ? `携${activeLine.stages[0].name}进入超梦异变`
+                  : `选择${activeLine.stages[0].name}出发`}{' '}
+            {!isLocked && !isStarterLocked && <ArrowRight size={17} />}
           </button>
         </div>
 
@@ -322,6 +374,8 @@ export const RewardScreen: React.FC<RewardScreenProps> = ({
   const willEvolve = reward.pendingEvolutionToStage !== undefined;
   const isFinalChampion = run.combat?.nodeType === 'boss_champion';
   const isSecretRed = run.combat?.nodeType === 'boss_red';
+  const isMirror = run.combat?.nodeType === 'boss_mirror';
+  const isMewtwoBoss = run.combat?.nodeType === 'boss_mewtwo';
 
   return (
     <main className="panel-screen">
@@ -380,7 +434,7 @@ export const RewardScreen: React.FC<RewardScreenProps> = ({
         )}
       </div>
 
-      {!isSecretRed && !isFinalChampion && (
+      {!isSecretRed && !isFinalChampion && !isMirror && !isMewtwoBoss && (
         <div className="surface-box">
           <div
             style={{
@@ -429,7 +483,19 @@ export const RewardScreen: React.FC<RewardScreenProps> = ({
           style={{ padding: '13px 32px', fontSize: 16 }}
           onClick={onContinue}
         >
-          {isSecretRed ? (
+          {isMewtwoBoss ? (
+            <>
+              <Crown size={18} /> 粉碎精神支配 · 解锁超梦！
+            </>
+          ) : isMirror ? (
+            <>
+              <Sparkles size={18} /> 镜像粉碎 · 走向超梦...
+            </>
+          ) : isFinalChampion && reward.enterMewtwoDialogue ? (
+            <>
+              <Sparkles size={18} /> 一股强大的精神波动降临...
+            </>
+          ) : isSecretRed ? (
             <>
               <Crown size={18} /> 登顶白银山 · 传奇结算
             </>
@@ -651,17 +717,20 @@ export const EventScreen: React.FC<EventScreenProps> = ({
   );
 };
 
-/* ==================== Evolution Screen ==================== */
+/* ==================== Evolution Screen (Supports Branching Mega X/Y!) ==================== */
 interface EvolutionScreenProps {
   run: RunState;
-  onConfirmEvolution: (chosenCardDefId?: string) => void;
+  onConfirmEvolution: (chosenCardDefId?: string, chosenBranchStage?: number) => void;
 }
 
 export const EvolutionScreen: React.FC<EvolutionScreenProps> = ({
   run,
   onConfirmEvolution,
 }) => {
-  const targetStageIdx = run.reward?.pendingEvolutionToStage ?? run.stageIndex + 1;
+  const branchStages = run.reward?.pendingBranchStages;
+  const defaultTargetIdx = run.reward?.pendingEvolutionToStage ?? run.stageIndex + 1;
+  const [selectedBranchIdx, setSelectedBranchIdx] = useState<number>(defaultTargetIdx);
+  const targetStageIdx = branchStages && branchStages.length > 0 ? selectedBranchIdx : defaultTargetIdx;
   const fromStage = getPokemonStage(run.pokemonLineId, run.stageIndex);
   const toStage = getPokemonStage(run.pokemonLineId, targetStageIdx);
   const choices = run.reward?.evolutionCardChoices ?? [];
@@ -677,11 +746,40 @@ export const EvolutionScreen: React.FC<EvolutionScreenProps> = ({
         }}
       >
         <div className="title-badge">
-          <Sparkles size={14} /> {targetStageIdx === 3 ? 'MEGA 觉醒进化！' : '进化时刻！'}
+          <Sparkles size={14} />{' '}
+          {branchStages
+            ? '分支 MEGA 觉醒进化 · 二选一！'
+            : targetStageIdx === 3
+              ? 'MEGA 觉醒进化！'
+              : '进化时刻！'}
         </div>
         <h2 style={{ margin: '0 0 6px', fontSize: 26 }}>
           {fromStage.name} 进化为 {toStage.name}！
         </h2>
+
+        {branchStages && branchStages.length >= 2 && (
+          <div className="branch-evo-grid">
+            {branchStages.map((stIdx) => {
+              const st = getPokemonStage(run.pokemonLineId, stIdx);
+              const active = targetStageIdx === stIdx;
+              return (
+                <button
+                  key={stIdx}
+                  type="button"
+                  className={`branch-evo-card ${active ? 'active' : ''}`}
+                  onClick={() => setSelectedBranchIdx(stIdx)}
+                >
+                  <PokemonSprite dexId={st.dexId} name={st.name} size={92} />
+                  <div style={{ fontWeight: 800, fontSize: 15, color: '#f5d0fe' }}>{st.name}</div>
+                  <div style={{ fontSize: 11, color: '#cbd5e1' }}>最大生命 +{st.hpGain}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                    【{st.abilityName}】{st.abilityDesc}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <div className="evo-hero">
           <div>
@@ -730,8 +828,12 @@ export const EvolutionScreen: React.FC<EvolutionScreenProps> = ({
           }}
         >
           <h3 style={{ margin: 0 }}>选择 1 张高阶技能牌，开启下一区域！</h3>
-          <button type="button" className="btn" onClick={() => onConfirmEvolution(undefined)}>
-            跳过选牌直接进化
+          <button
+            type="button"
+            className="btn"
+            onClick={() => onConfirmEvolution(undefined, targetStageIdx)}
+          >
+            跳过选牌直接进化为 {toStage.name}
           </button>
         </div>
 
@@ -742,9 +844,94 @@ export const EvolutionScreen: React.FC<EvolutionScreenProps> = ({
               card={createCardInstance(def.id)}
               playable
               canAfford
-              onClick={() => onConfirmEvolution(def.id)}
+              onClick={() => onConfirmEvolution(def.id, targetStageIdx)}
             />
           ))}
+        </div>
+      </div>
+    </main>
+  );
+};
+
+/* ==================== Mewtwo Anomaly Story Dialogue Screen ==================== */
+interface MewtwoDialogueScreenProps {
+  phase: 'before_mirror' | 'before_mewtwo';
+  run: RunState;
+  onProceed: () => void;
+}
+
+export const MewtwoDialogueScreen: React.FC<MewtwoDialogueScreenProps> = ({
+  phase,
+  run,
+  onProceed,
+}) => {
+  const [step, setStep] = useState(0);
+  const stage = getPokemonStage(run.pokemonLineId, run.stageIndex);
+
+  const isBeforeMirror = phase === 'before_mirror';
+
+  return (
+    <main className="panel-screen">
+      <div
+        className="surface-box"
+        style={{
+          textAlign: 'center',
+          borderColor: 'rgba(232, 121, 249, 0.65)',
+          boxShadow: '0 0 46px rgba(192, 38, 211, 0.25)',
+          padding: '32px 22px',
+        }}
+      >
+        <div className="title-badge" style={{ borderColor: '#e879f9', color: '#f5d0fe' }}>
+          🧬 超梦异变 · 心智殿堂
+        </div>
+
+        <div style={{ margin: '10px 0 18px', display: 'flex', justifyContent: 'center', gap: 24, alignItems: 'center', flexWrap: 'wrap' }}>
+          <PokemonSprite dexId={150} name="超梦" size={146} />
+          {isBeforeMirror && step >= 1 && (
+            <div className="mirror-enemy-sprite" style={{ display: 'inline-block' }}>
+              <PokemonSprite dexId={stage.dexId} name={`镜像 · ${stage.name}`} size={126} />
+            </div>
+          )}
+        </div>
+
+        <div className="dialogue-box">
+          <div className="dialogue-speaker">超梦</div>
+          <p className="dialogue-text">
+            {isBeforeMirror
+              ? step === 0
+                ? '“...你竟然能做到这一步”'
+                : '“那你会怎么对付你自己呢”'
+              : '“别让我失望”'}
+          </p>
+        </div>
+
+        {!isBeforeMirror && (
+          <div className="full-heal-banner" style={{ marginTop: 14, borderColor: '#e879f9', color: '#f5d0fe', background: 'rgba(192, 38, 211, 0.2)' }}>
+            ✨ 超梦治愈了你的精灵！（生命值已全额恢复至 {run.maxHp}/{run.maxHp}）
+          </div>
+        )}
+
+        <div className="title-actions" style={{ marginTop: 22 }}>
+          {isBeforeMirror && step === 0 ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ padding: '13px 34px', fontSize: 16 }}
+              onClick={() => setStep(1)}
+            >
+              继续 <ArrowRight size={17} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ padding: '13px 34px', fontSize: 16 }}
+              onClick={onProceed}
+            >
+              <Swords size={18} />{' '}
+              {isBeforeMirror ? `迎战自身镜像（镜像 · ${stage.name}）！` : '迎战超梦！'}
+            </button>
+          )}
         </div>
       </div>
     </main>
@@ -1098,19 +1285,32 @@ export const EndScreen: React.FC<EndScreenProps> = ({
       >
         <div className="title-badge">
           {won ? <Trophy size={14} /> : <Flame size={14} />}
-          {run.defeatedRed
-            ? '白银山传奇制霸！'
-            : won
-              ? `关都联盟冠军 · Lv.${run.ascension} 通关`
-              : `止步第 ${run.act} 区域 · F${run.currentFloor}`}
+          {run.defeatedMewtwo
+            ? '🧬 粉碎超梦支配 · 终极传奇！'
+            : run.defeatedRed
+              ? '白银山传奇制霸！'
+              : won
+                ? `关都联盟冠军 · Lv.${run.ascension} 通关`
+                : `止步第 ${run.act} 区域 · F${run.currentFloor}`}
         </div>
         <h2 style={{ margin: '0 0 10px', fontSize: 28 }}>
-          {run.defeatedRed
-            ? `${stage.name} 击败了传奇赤红，加冕无上巅峰！`
-            : won
-              ? `${stage.name} 登上关都联盟冠军殿堂！`
-              : `${stage.name} 倒在了挑战途中`}
+          {run.defeatedMewtwo
+            ? `${stage.name} 突破镜像并击败了 Mega 超梦 Y，解放了关都联盟！`
+            : run.defeatedRed
+              ? `${stage.name} 击败了传奇赤红，加冕无上巅峰！`
+              : won
+                ? `${stage.name} 登上关都联盟冠军殿堂！`
+                : `${stage.name} 倒在了挑战途中`}
         </h2>
+
+        {run.defeatedMewtwo && (
+          <div
+            className="full-heal-banner"
+            style={{ marginBottom: 14, borderColor: '#e879f9', color: '#f5d0fe', background: 'rgba(192, 38, 211, 0.2)' }}
+          >
+            🧬 已永久解锁全新传说可选角色：<strong>超梦（支持 Mega X / Mega Y 分支进化）</strong>！
+          </div>
+        )}
 
         {unlockedNextAscension !== null && (
           <div className="full-heal-banner" style={{ marginBottom: 14 }}>

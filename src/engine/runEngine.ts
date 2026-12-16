@@ -25,15 +25,23 @@ export function createCardInstance(defId: string, upgraded = false): CardInstanc
   };
 }
 
-export function createNewRun(pokemonLineId = 'charmander', ascension = 0): RunState {
+export function createNewRun(
+  pokemonLineId = 'charmander',
+  ascension = 0,
+  mewtwoMode = false
+): RunState {
+  const effectiveAscension = mewtwoMode ? 5 : ascension;
   const line = getPokemonLine(pokemonLineId);
   const stage0 = line.stages[0];
-  const asc = getAscensionInfo(ascension);
+  const asc = getAscensionInfo(effectiveAscension);
   const startMaxHp = Math.max(40, stage0.hpGain - asc.playerMaxHpPenalty);
 
   return {
     screen: 'map',
-    ascension,
+    ascension: effectiveAscension,
+    mewtwoMode,
+    mewtwoDialoguePhase: null,
+    defeatedMewtwo: false,
     act: 1,
     pokemonLineId,
     stageIndex: 0,
@@ -44,7 +52,7 @@ export function createNewRun(pokemonLineId = 'charmander', ascension = 0): RunSt
     rarePityOffset: 0,
     deck: line.starterDeckDefIds.map((defId) => createCardInstance(defId)),
     items: [],
-    map: generateActMap(1, ascension),
+    map: generateActMap(1, effectiveAscension),
     currentFloor: 0,
     totalFloorsCleared: 0,
     currentNodeId: null,
@@ -136,7 +144,9 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
   const starterOnlyCards = getCardsByPools([...line.sharedCardPools, line.signatureCardPool], true);
 
   let gold = 0;
-  if (combat.trainerId && TRAINER_ENCOUNTERS[combat.trainerId]) {
+  if (combat.nodeType === 'boss_mirror') {
+    gold = 180;
+  } else if (combat.trainerId && TRAINER_ENCOUNTERS[combat.trainerId]) {
     gold = TRAINER_ENCOUNTERS[combat.trainerId].goldReward;
   } else {
     for (const enemy of combat.enemies) {
@@ -196,12 +206,14 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
   }
 
   let pendingEvolutionToStage: number | undefined;
+  let pendingBranchStages: number[] | undefined;
   let evolutionCardChoices = undefined;
   let advanceToAct: number | undefined;
   let fullHealApplied = false;
   let postBossHealRatio: number | undefined;
   let postBossHealAmount: number | undefined;
   let unlockRedChallenge = false;
+  let enterMewtwoDialogue: 'before_mirror' | 'before_mewtwo' | undefined;
 
   const asc = getAscensionInfo(run.ascension);
   const applyBossHealPolicy = (forceFull = false) => {
@@ -216,12 +228,19 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
     }
   };
 
+  const singleEvoDone = Boolean(line.singleEvolutionOnly && run.stageIndex >= 1);
+
   // 打前三位天王：战后按难度回复生命（Lv.0~4 回满，Lv.5 回复 60% 已损生命）+ 进化 + 推进到下一区域
   if (combat.nodeType === 'boss_lorelei') {
     applyBossHealPolicy(false);
     advanceToAct = 2;
     if (run.stageIndex < 1) {
-      pendingEvolutionToStage = 1;
+      if (line.branchEvolutionStages && line.branchEvolutionStages.length >= 2) {
+        pendingBranchStages = [...line.branchEvolutionStages];
+        pendingEvolutionToStage = line.branchEvolutionStages[0];
+      } else {
+        pendingEvolutionToStage = 1;
+      }
       evolutionCardChoices = rollWeightedCardChoices(
         starterOnlyCards,
         3,
@@ -232,7 +251,7 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
   } else if (combat.nodeType === 'boss_bruno') {
     applyBossHealPolicy(false);
     advanceToAct = 3;
-    if (run.stageIndex < 2) {
+    if (!singleEvoDone && run.stageIndex < 2) {
       pendingEvolutionToStage = 2;
       evolutionCardChoices = rollWeightedCardChoices(
         starterOnlyCards,
@@ -244,7 +263,7 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
   } else if (combat.nodeType === 'boss_agatha') {
     applyBossHealPolicy(false);
     advanceToAct = 4;
-    if (run.stageIndex < 3) {
+    if (!singleEvoDone && run.stageIndex < 3) {
       pendingEvolutionToStage = 3; // Mega 觉醒!
       evolutionCardChoices = rollWeightedCardChoices(
         starterOnlyCards,
@@ -256,11 +275,20 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
   } else if (combat.nodeType === 'boss_lance') {
     applyBossHealPolicy(false);
   } else if (combat.nodeType === 'boss_champion') {
-    // 迎战赤红前始终全额回满生命！
-    applyBossHealPolicy(true);
-    if (asc.unlocksRed) {
-      unlockRedChallenge = true;
+    if (run.mewtwoMode) {
+      // 超梦异变模式：击败被控冠军后回 60% 损血（或保持紧张进入镜像战），触发超梦对话 1！
+      applyBossHealPolicy(false);
+      enterMewtwoDialogue = 'before_mirror';
+    } else {
+      // 迎战赤红前始终全额回满生命！
+      applyBossHealPolicy(true);
+      if (asc.unlocksRed) {
+        unlockRedChallenge = true;
+      }
     }
+  } else if (combat.nodeType === 'boss_mirror') {
+    // 击败自身镜像后，触发超梦对话 2（超梦治愈你的精灵 -> 迎战超梦！）
+    enterMewtwoDialogue = 'before_mewtwo';
   }
 
   return {
@@ -274,9 +302,11 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
     postBossHealRatio,
     postBossHealAmount,
     pendingEvolutionToStage,
+    pendingBranchStages,
     evolutionCardChoices,
     advanceToAct,
     unlockRedChallenge,
+    enterMewtwoDialogue,
     nextRarePityOffset,
   };
 }
@@ -424,8 +454,12 @@ export function transitionToNextAct(run: RunState, nextAct: number): RunState {
   };
 }
 
-export function applyEvolution(run: RunState, chosenCardDefId?: string): RunState {
-  const targetStage = run.reward?.pendingEvolutionToStage;
+export function applyEvolution(
+  run: RunState,
+  chosenCardDefId?: string,
+  chosenBranchStage?: number
+): RunState {
+  const targetStage = chosenBranchStage ?? run.reward?.pendingEvolutionToStage;
   const nextAct = run.reward?.advanceToAct;
 
   if (targetStage === undefined) {
@@ -466,6 +500,31 @@ export function startSecretRedBattle(run: RunState): RunState {
     screen: 'combat',
     reward: null,
     combat: startCombat({ ...run, hp: run.maxHp }, 4, 'boss_red'),
+  };
+}
+
+export function startMirrorBattle(run: RunState): RunState {
+  return {
+    ...run,
+    screen: 'combat',
+    reward: null,
+    mewtwoDialoguePhase: null,
+    combat: startCombat(run, 5, 'boss_mirror'),
+  };
+}
+
+export function startMewtwoFinalBattle(run: RunState): RunState {
+  // 超梦治愈了你的精灵！（全额回满生命后决战超梦！）
+  const healedRun: RunState = {
+    ...run,
+    hp: run.maxHp,
+    screen: 'combat',
+    reward: null,
+    mewtwoDialoguePhase: null,
+  };
+  return {
+    ...healedRun,
+    combat: startCombat(healedRun, 6, 'boss_mewtwo'),
   };
 }
 

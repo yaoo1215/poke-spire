@@ -7,6 +7,7 @@ import {
   EndScreen,
   EventScreen,
   EvolutionScreen,
+  MewtwoDialogueScreen,
   RedInviteScreen,
   RewardScreen,
   ShopScreen,
@@ -16,7 +17,7 @@ import {
 import { TopHud } from './components/TopHud';
 import { getAscensionInfo, MAX_ASCENSION } from './data/ascension';
 import { getPokemonStage } from './data/pokemon';
-import { endPlayerTurn, playCardInCombat } from './engine/combatEngine';
+import { endPlayerTurn, playCardInCombat, resolveScryInCombat } from './engine/combatEngine';
 import {
   applyEvolution,
   createCardInstance,
@@ -25,6 +26,8 @@ import {
   generateCombatReward,
   resolveEventCardPick,
   resolveEventChoice,
+  startMewtwoFinalBattle,
+  startMirrorBattle,
   startSecretRedBattle,
   transitionToNextAct,
 } from './engine/runEngine';
@@ -43,6 +46,7 @@ export const App: React.FC = () => {
   const [selectedAscension, setSelectedAscension] = useState<number>(
     () => loadMeta().maxUnlockedAscension
   );
+  const [selectedMewtwoMode, setSelectedMewtwoMode] = useState<boolean>(false);
   const [savedRun, setSavedRun] = useState<RunState | null>(() => loadSavedRun());
   const [unlockedNextAsc, setUnlockedNextAsc] = useState<number | null>(null);
   const [run, setRun] = useState<RunState>(() => ({
@@ -81,48 +85,57 @@ export const App: React.FC = () => {
     [meta]
   );
 
-  const recordVictoryMeta = useCallback((ascension: number, defeatedRed: boolean) => {
-    setMeta((prev) => {
-      const nextUnlock =
-        ascension >= prev.maxUnlockedAscension && ascension < MAX_ASCENSION
-          ? ascension + 1
-          : prev.maxUnlockedAscension;
-      if (nextUnlock > prev.maxUnlockedAscension) {
-        setUnlockedNextAsc(nextUnlock);
-      }
-      const cleared = prev.clearedAscensions.includes(ascension)
-        ? prev.clearedAscensions
-        : [...prev.clearedAscensions, ascension];
-      const next: MetaProgress = {
-        ...prev,
-        maxUnlockedAscension: nextUnlock,
-        clearedAscensions: cleared,
-        redDefeated: prev.redDefeated || defeatedRed,
-        totalWins: prev.totalWins + 1,
-      };
-      saveMeta(next);
-      return next;
-    });
-  }, []);
+  const recordVictoryMeta = useCallback(
+    (ascension: number, defeatedRed: boolean, defeatedMewtwo = false) => {
+      setMeta((prev) => {
+        const nextUnlock =
+          ascension >= prev.maxUnlockedAscension && ascension < MAX_ASCENSION
+            ? ascension + 1
+            : prev.maxUnlockedAscension;
+        if (nextUnlock > prev.maxUnlockedAscension) {
+          setUnlockedNextAsc(nextUnlock);
+        }
+        const cleared = prev.clearedAscensions.includes(ascension)
+          ? prev.clearedAscensions
+          : [...prev.clearedAscensions, ascension];
+        const unlockedPokemon =
+          defeatedMewtwo && !prev.unlockedPokemon.includes('mewtwo')
+            ? [...prev.unlockedPokemon, 'mewtwo']
+            : prev.unlockedPokemon;
+        const next: MetaProgress = {
+          ...prev,
+          maxUnlockedAscension: nextUnlock,
+          clearedAscensions: cleared,
+          unlockedPokemon,
+          redDefeated: prev.redDefeated || defeatedRed,
+          mewtwoDefeated: Boolean(prev.mewtwoDefeated || defeatedMewtwo),
+          totalWins: prev.totalWins + 1,
+        };
+        saveMeta(next);
+        return next;
+      });
+    },
+    []
+  );
 
   const startRunAtLevel = useCallback(
-    (level: number, starterId = selectedStarter) => {
+    (level: number, starterId = selectedStarter, mewtwoMode = false) => {
       setDeckModalOpen(false);
       setUnlockedNextAsc(null);
-      setSelectedAscension(level);
+      setSelectedAscension(mewtwoMode ? 5 : level);
       setMeta((prev) => {
         const next = { ...prev, totalRuns: prev.totalRuns + 1 };
         saveMeta(next);
         return next;
       });
-      setRun(createNewRun(starterId, level));
+      setRun(createNewRun(starterId, level, mewtwoMode));
     },
     [selectedStarter]
   );
 
   const handleStartNewRun = useCallback(() => {
-    startRunAtLevel(selectedAscension, selectedStarter);
-  }, [selectedAscension, selectedStarter, startRunAtLevel]);
+    startRunAtLevel(selectedAscension, selectedStarter, selectedMewtwoMode);
+  }, [selectedAscension, selectedStarter, selectedMewtwoMode, startRunAtLevel]);
 
   const handleResumeRun = useCallback(() => {
     if (!savedRun) return;
@@ -145,6 +158,10 @@ export const App: React.FC = () => {
 
   const handlePlayCard = useCallback((cardUid: string, targetEnemyUid?: string) => {
     setRun((prev) => playCardInCombat(prev, cardUid, targetEnemyUid));
+  }, []);
+
+  const handleResolveScry = useCallback((discardUids: string[]) => {
+    setRun((prev) => resolveScryInCombat(prev, discardUids));
   }, []);
 
   const handleEndTurn = useCallback(() => {
@@ -229,15 +246,42 @@ export const App: React.FC = () => {
 
       const nodeType = prev.combat?.nodeType;
 
+      // 击败超梦终极战 -> 终极胜利 & 永久解锁超梦！
+      if (nodeType === 'boss_mewtwo') {
+        recordVictoryMeta(prev.ascension, false, true);
+        return {
+          ...prev,
+          gold: nextGold,
+          items: nextItems,
+          defeatedMewtwo: true,
+          screen: 'victory',
+          combat: null,
+          reward: null,
+        };
+      }
+
       // 击败隐藏 Boss 赤红 -> 终极胜利
       if (nodeType === 'boss_red') {
-        recordVictoryMeta(prev.ascension, true);
+        recordVictoryMeta(prev.ascension, true, false);
         return {
           ...prev,
           gold: nextGold,
           items: nextItems,
           defeatedRed: true,
           screen: 'victory',
+          combat: null,
+          reward: null,
+        };
+      }
+
+      // 超梦异变模式：击败被控冠军或自身镜像 -> 进入超梦剧情对话
+      if (prev.reward.enterMewtwoDialogue) {
+        return {
+          ...prev,
+          gold: nextGold,
+          items: nextItems,
+          mewtwoDialoguePhase: prev.reward.enterMewtwoDialogue,
+          screen: 'mewtwo_dialogue',
           combat: null,
           reward: null,
         };
@@ -301,8 +345,23 @@ export const App: React.FC = () => {
     });
   }, [recordVictoryMeta]);
 
-  const handleConfirmEvolution = useCallback((chosenCardDefId?: string) => {
-    setRun((prev) => applyEvolution(prev, chosenCardDefId));
+  const handleConfirmEvolution = useCallback(
+    (chosenCardDefId?: string, chosenBranchStage?: number) => {
+      setRun((prev) => applyEvolution(prev, chosenCardDefId, chosenBranchStage));
+    },
+    []
+  );
+
+  const handleProceedMewtwoDialogue = useCallback(() => {
+    setRun((prev) => {
+      if (prev.mewtwoDialoguePhase === 'before_mirror') {
+        return startMirrorBattle(prev);
+      }
+      if (prev.mewtwoDialoguePhase === 'before_mewtwo') {
+        return startMewtwoFinalBattle(prev);
+      }
+      return { ...prev, screen: 'map', mewtwoDialoguePhase: null };
+    });
   }, []);
 
   const handleFightRed = useCallback(() => {
@@ -471,15 +530,17 @@ export const App: React.FC = () => {
         <TitleScreen
           selectedStarter={selectedStarter}
           selectedAscension={selectedAscension}
+          selectedMewtwoMode={selectedMewtwoMode}
           meta={meta}
           hasSavedRun={Boolean(savedRun)}
           savedRunSummary={
             savedRun
-              ? `${getPokemonStage(savedRun.pokemonLineId, savedRun.stageIndex).name} · Act ${savedRun.act}`
+              ? `${getPokemonStage(savedRun.pokemonLineId, savedRun.stageIndex).name} · ${savedRun.mewtwoMode ? '超梦异变 ' : ''}Act ${savedRun.act}`
               : undefined
           }
           onChangeStarter={setSelectedStarter}
           onChangeAscension={setSelectedAscension}
+          onToggleMewtwoMode={setSelectedMewtwoMode}
           onImportBackup={handleImportBackup}
           onStart={handleStartNewRun}
           onResume={handleResumeRun}
@@ -492,6 +553,7 @@ export const App: React.FC = () => {
         <CombatScreen
           run={run}
           onPlayCard={handlePlayCard}
+          onResolveScry={handleResolveScry}
           onEndTurn={handleEndTurn}
           onClaimVictory={handleClaimVictory}
         />
@@ -534,6 +596,14 @@ export const App: React.FC = () => {
         <RedInviteScreen
           onFightRed={handleFightRed}
           onFinishVictory={handleFinishAfterRedDecline}
+        />
+      )}
+
+      {run.screen === 'mewtwo_dialogue' && run.mewtwoDialoguePhase && (
+        <MewtwoDialogueScreen
+          phase={run.mewtwoDialoguePhase}
+          run={run}
+          onProceed={handleProceedMewtwoDialogue}
         />
       )}
 

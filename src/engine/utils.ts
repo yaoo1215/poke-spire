@@ -57,5 +57,13 @@ export function createEmptyStatuses(): StatusEffects {
     intangible: 0,
     destinyBond: false,
     netherGate: 0,
+    psyPower: 0,
+    psyPowerPerStackBonus: 0,
+    retainPsyPowerCap: 0,
+    autoScryPerTurn: 0,
+    scryDiscardDmg: 0,
+    suppression: 0,
+    hitPenalty: 0,
+    dominionStun: 0,
   };
 }

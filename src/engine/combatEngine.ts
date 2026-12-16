@@ -42,8 +42,8 @@ function weightedPickMove(moves: EnemyMove[]): EnemyMove {
   return moves[moves.length - 1];
 }
 
-function pickNextEnemyMove(
-  def: EnemyDefinition,
+function pickNextEnemyMoveFromList(
+  moves: EnemyMove[],
   aiState: {
     turnsActed: number;
     lastMoveId: string | null;
@@ -51,7 +51,6 @@ function pickNextEnemyMove(
     moveCooldowns: Record<string, number>;
   }
 ): { move: EnemyMove; moveIndex: number } {
-  const moves = def.moves;
   if (moves.length <= 1) {
     return { move: moves[0], moveIndex: 0 };
   }
@@ -77,6 +76,25 @@ function pickNextEnemyMove(
   const finalPool = eligible.length > 0 ? eligible : cdPool;
   const chosen = weightedPickMove(finalPool);
   return { move: chosen, moveIndex: moves.findIndex((m) => m.id === chosen.id) };
+}
+
+function pickNextEnemyMove(
+  def: EnemyDefinition,
+  aiState: {
+    turnsActed: number;
+    lastMoveId: string | null;
+    consecutiveCount: number;
+    moveCooldowns: Record<string, number>;
+  }
+): { move: EnemyMove; moveIndex: number } {
+  return pickNextEnemyMoveFromList(def.moves, aiState);
+}
+
+function getEnemyMoveList(enemy: EnemyInstance): EnemyMove[] {
+  if (enemy.customMoves && enemy.customMoves.length > 0) {
+    return enemy.customMoves;
+  }
+  return getEnemyDef(enemy.defId).moves;
 }
 
 function createStatusCardInstance(cardId: string): CardInstance {
@@ -293,7 +311,12 @@ function createEnemyInstance(
     moveCooldowns: {},
   });
 
-  const startBlock = def.passive?.id === 'torrent_armor' ? 10 : 0;
+  const startBlock =
+    def.passive?.id === 'torrent_armor'
+      ? 10
+      : def.passive?.id === 'psychic_barrier' || def.passive?.id === 'mind_control'
+        ? 12
+        : 0;
 
   return {
     uid: nextUid('enemy'),
@@ -318,6 +341,286 @@ function createEnemyInstance(
   };
 }
 
+function translatePlayerCardToMirrorMove(card: CardInstance): EnemyMove | null {
+  const def = getCardDef(card.defId);
+  if (
+    def.pool === 'starter' ||
+    def.pool === 'consumable' ||
+    def.pool === 'status' ||
+    def.pool === 'token'
+  ) {
+    return null;
+  }
+  const vals = getCardValues(card);
+  const label = `${def.name}${card.upgraded ? '+' : ''}`;
+  const isHeavy = def.rarity === 'rare' || def.cost >= 2;
+
+  const hasAttackPayload =
+    vals.damage !== undefined ||
+    vals.delayedSolarBeamDmg !== undefined ||
+    vals.delayedPhantomDmg !== undefined ||
+    vals.fixedTrueDamage !== undefined ||
+    vals.damageEqualToBlock ||
+    vals.consumeCurseDmgPerStack !== undefined ||
+    vals.exhaustAllOtherHandDmgPerCard !== undefined;
+
+  if (hasAttackPayload) {
+    let addStatusCard: { cardId: string; count: number } | undefined;
+    if (vals.frost) {
+      addStatusCard = { cardId: 'status_frostbite', count: isHeavy ? 2 : 1 };
+    } else if (vals.poison || vals.curse || vals.sleepTurns || vals.suppress) {
+      addStatusCard = { cardId: 'status_nightmare', count: 1 };
+    } else if (vals.burn || vals.selfDamage || vals.consumeWaterPressureDmgPerStack) {
+      addStatusCard = { cardId: 'status_rubble', count: 1 };
+    }
+
+    const applyWeak = vals.weak ? Math.min(2, vals.weak) : undefined;
+    const applyVulnerable = vals.vulnerable ? Math.min(2, vals.vulnerable) : undefined;
+
+    if ((vals.hits ?? 1) > 1) {
+      const hits = Math.min(3, vals.hits ?? 2);
+      const perHit = Math.max(9, Math.min(13, Math.round((vals.damage ?? 8) * 1.15)));
+      return {
+        id: `mirror_${def.id}`,
+        name: label,
+        intent: addStatusCard || applyWeak || applyVulnerable ? 'attack_debuff' : 'attack',
+        damage: perHit,
+        hits,
+        applyWeak,
+        applyVulnerable,
+        addStatusCard,
+        weight: isHeavy ? 28 : 40,
+        maxConsecutive: isHeavy ? 1 : 2,
+        cooldown: isHeavy ? 1 : undefined,
+        desc: `镜像复刻「${label}」：连续造成 ${perHit}×${hits} 伤害`,
+      };
+    }
+
+    const rawBase =
+      vals.delayedSolarBeamDmg ??
+      vals.delayedPhantomDmg ??
+      vals.fixedTrueDamage ??
+      (vals.exhaustAllOtherHandDmgPerCard ? vals.exhaustAllOtherHandDmgPerCard * 3 : undefined) ??
+      (vals.consumeWaterPressureDmgPerStack ? 28 : undefined) ??
+      (vals.damageEqualToBlock ? 22 : undefined) ??
+      (vals.consumeCurseDmgPerStack ? 20 : undefined) ??
+      (vals.damage ?? 14);
+
+    const dmg = isHeavy
+      ? Math.max(24, Math.min(31, Math.round(rawBase * 0.95)))
+      : Math.max(15, Math.min(22, Math.round(rawBase * 1.25)));
+
+    return {
+      id: `mirror_${def.id}`,
+      name: label,
+      intent: addStatusCard || applyWeak || applyVulnerable ? 'attack_debuff' : 'attack',
+      damage: dmg,
+      applyWeak,
+      applyVulnerable,
+      addStatusCard,
+      weight: isHeavy ? 26 : 42,
+      maxConsecutive: isHeavy ? 1 : 2,
+      cooldown: isHeavy ? 2 : undefined,
+      desc: `镜像复刻「${label}」：造成 ${dmg} 点伤害${addStatusCard ? `并塞入状态牌` : ''}`,
+    };
+  }
+
+  // Skill / Power defensive or buff translation
+  const hasDefenseOrBuff =
+    vals.block ||
+    vals.doubleBlock ||
+    vals.heal ||
+    vals.strength ||
+    vals.psyPower ||
+    vals.sunnyBurnPerTurn ||
+    vals.waterPressurePerTurn ||
+    vals.netherGateDmg ||
+    vals.suppress ||
+    vals.suppressAllEnemies;
+
+  if (hasDefenseOrBuff) {
+    const block = vals.doubleBlock
+      ? 24
+      : vals.block
+        ? Math.max(14, Math.min(24, Math.round(vals.block * 1.4)))
+        : 14;
+    const heal = vals.heal ? Math.max(12, Math.min(18, Math.round(vals.heal * 1.4))) : undefined;
+    const strength =
+      vals.strength || vals.psyPower || vals.sunnyBurnPerTurn || vals.netherGateDmg
+        ? Math.max(2, Math.min(3, vals.strength ?? 2))
+        : undefined;
+    const addStatusCard =
+      vals.suppress || vals.suppressAllEnemies || vals.curse || vals.poison
+        ? { cardId: 'status_nightmare', count: 1 }
+        : undefined;
+
+    return {
+      id: `mirror_${def.id}`,
+      name: label,
+      intent: 'buff_defend',
+      block,
+      heal,
+      strength,
+      addStatusCard,
+      weight: 24,
+      opener: Boolean(strength),
+      maxConsecutive: 1,
+      cooldown: 2,
+      desc: `镜像复刻「${label}」：${strength ? `力量 +${strength}，` : ''}格挡 +${block}${heal ? `，回复 ${heal} HP` : ''}`,
+    };
+  }
+
+  return null;
+}
+
+function createMirrorBossEnemy(run: RunState): EnemyInstance {
+  const stage = getPokemonStage(run.pokemonLineId, run.stageIndex);
+  const asc = getAscensionInfo(run.ascension);
+
+  // Deduplicate player's deck, preferring upgraded copies, and sort by impact
+  const bestByDefId = new Map<string, CardInstance>();
+  for (const c of run.deck) {
+    const prev = bestByDefId.get(c.defId);
+    if (!prev || (c.upgraded && !prev.upgraded)) {
+      bestByDefId.set(c.defId, c);
+    }
+  }
+
+  const rarityWeight: Record<string, number> = { rare: 6, uncommon: 4, common: 2, starter: 0 };
+  const ranked = Array.from(bestByDefId.values())
+    .map((c) => {
+      const def = getCardDef(c.defId);
+      const move = translatePlayerCardToMirrorMove(c);
+      const score =
+        (rarityWeight[def.rarity] ?? 1) +
+        (c.upgraded ? 3 : 0) +
+        (def.pool.startsWith('signature:') ? 2 : 0);
+      return { move, score };
+    })
+    .filter((x): x is { move: EnemyMove; score: number } => x.move !== null)
+    .sort((a, b) => b.score - a.score);
+
+  const attacks = ranked.filter((x) => Boolean(x.move.damage)).map((x) => x.move);
+  const supports = ranked.filter((x) => !x.move.damage).map((x) => x.move);
+
+  const selectedMoves: EnemyMove[] = [];
+  for (const m of attacks.slice(0, 3)) selectedMoves.push(m);
+  if (supports.length > 0) selectedMoves.push(supports[0]);
+
+  // Fallback signature moves if player deck had too few translatable cards
+  if (selectedMoves.filter((m) => Boolean(m.damage)).length < 2) {
+    selectedMoves.push({
+      id: 'mirror_fallback_strike',
+      name: '镜像猛击',
+      intent: 'attack',
+      damage: 20,
+      weight: 40,
+      maxConsecutive: 2,
+      desc: '镜像全力猛攻：造成 20 点伤害',
+    });
+    selectedMoves.push({
+      id: 'mirror_fallback_burst',
+      name: '镜像终结技',
+      intent: 'attack_debuff',
+      damage: 27,
+      applyVulnerable: 1,
+      addStatusCard: { cardId: 'status_nightmare', count: 1 },
+      weight: 28,
+      maxConsecutive: 1,
+      cooldown: 2,
+      desc: '镜像释放杀招：打 27、易伤 +1 并塞入 1 张「噩梦」',
+    });
+  }
+  if (!selectedMoves.some((m) => !m.damage)) {
+    selectedMoves.push({
+      id: 'mirror_fallback_guard',
+      name: '镜像蓄势',
+      intent: 'buff_defend',
+      strength: 2,
+      block: 18,
+      weight: 24,
+      opener: true,
+      maxConsecutive: 1,
+      cooldown: 2,
+      desc: '力量 +2，格挡 +18',
+    });
+  }
+
+  const passiveByLine: Record<string, EnemyInstance['passive']> = {
+    charmander: {
+      id: 'no_guard',
+      name: '镜像猛火',
+      icon: '🔥',
+      desc: '双方攻击伤害 +20%；登场塞入 2 张「碎岩」',
+    },
+    squirtle: {
+      id: 'torrent_armor',
+      name: '镜像激流盾',
+      icon: '🛡️',
+      desc: '每回合开始自带 10 点基础格挡',
+    },
+    bulbasaur: {
+      id: 'thick_fat',
+      name: '镜像厚脂肪',
+      icon: '🌿',
+      desc: '受到的灼烧与寒霜叠加量减半',
+    },
+    gastly: {
+      id: 'cursed_body',
+      name: '镜像诅咒之躯',
+      icon: '👻',
+      desc: '玩家每打出 3 张牌，向弃牌堆塞入 1 张「噩梦」',
+    },
+    mewtwo: {
+      id: 'psychic_barrier',
+      name: '镜像念力护幕',
+      icon: '🔮',
+      desc: '每回合开始自动生成 12 点念力护盾',
+    },
+  };
+
+  const passive = passiveByLine[run.pokemonLineId] ?? passiveByLine.mewtwo;
+  const mirrorHp = Math.max(150, Math.round(run.maxHp * 1.95));
+  const statuses = createEmptyStatuses();
+  if (asc.bossStartStrength > 0) {
+    statuses.strength += asc.bossStartStrength;
+  }
+
+  const initialPick = pickNextEnemyMoveFromList(selectedMoves, {
+    turnsActed: 0,
+    lastMoveId: null,
+    consecutiveCount: 0,
+    moveCooldowns: {},
+  });
+
+  const startBlock =
+    passive?.id === 'torrent_armor' ? 10 : passive?.id === 'psychic_barrier' ? 12 : 0;
+
+  return {
+    uid: nextUid('mirror'),
+    defId: `mirror_${run.pokemonLineId}`,
+    dexId: stage.dexId,
+    name: `镜像 · ${stage.name}`,
+    hp: mirrorHp,
+    maxHp: mirrorHp,
+    block: startBlock,
+    statuses,
+    moveIndex: initialPick.moveIndex,
+    currentMove: initialPick.move,
+    isBoss: true,
+    isElite: false,
+    isMirror: true,
+    customMoves: selectedMoves,
+    passive,
+    passiveCounter: 0,
+    multiscaleReady: passive?.id === 'multiscale',
+    lastMoveId: null,
+    consecutiveCount: 0,
+    moveCooldowns: {},
+    turnsActed: 0,
+  };
+}
+
 function getTrainerIdForNode(nodeType: MapNodeType): string | null {
   switch (nodeType) {
     case 'boss_lorelei':
@@ -332,12 +635,15 @@ function getTrainerIdForNode(nodeType: MapNodeType): string | null {
       return 'champion';
     case 'boss_red':
       return 'red';
+    case 'boss_mewtwo':
+      return 'mewtwo_boss';
     default:
       return null;
   }
 }
 
 export function getCardCost(card: CardInstance, _combat?: CombatState | null): number {
+  if (card.combatCostOverride !== undefined) return card.combatCostOverride;
   const def = getCardDef(card.defId);
   return card.upgraded && def.upgradedCost !== undefined ? def.upgradedCost : def.cost;
 }
@@ -430,6 +736,22 @@ export function computeCardDamage(
     }
   }
 
+  if (def.element === 'psychic' && run.items.includes('twisted_spoon')) {
+    dmg += 2;
+  }
+
+  if (vals.damagePerHandCard) {
+    const otherHandCount = combat.hand.filter((c) => c.uid !== card.uid).length;
+    dmg += vals.damagePerHandCard * otherHandCount;
+  }
+
+  // 念力：每层 +3 伤害（超能过载提升至 +5/+6），精神强念翻倍！
+  if ((combat.playerStatuses.psyPower ?? 0) > 0) {
+    const perStack = 3 + (combat.playerStatuses.psyPowerPerStackBonus ?? 0);
+    const psyMult = vals.doublePsyPowerScaling ? 2 : 1;
+    dmg += combat.playerStatuses.psyPower * perStack * psyMult;
+  }
+
   if (def.element === 'water' || def.element === 'ice') {
     if (stage.shieldedWaterBonus > 0 && combat.playerBlock > 0) {
       dmg += stage.shieldedWaterBonus;
@@ -500,7 +822,95 @@ export function computeEnemyIntentDamage(
   if (playerStatuses.vulnerable > 0) {
     dmg = Math.floor(dmg * 1.5);
   }
+  if ((enemy.statuses.suppression ?? 0) > 0) {
+    dmg = Math.max(0, dmg - (enemy.statuses.suppression ?? 0));
+  }
   return Math.max(0, dmg);
+}
+
+export function getEffectiveEnemyHits(enemy: EnemyInstance, move: EnemyMove): number {
+  const baseHits = move.hits ?? 1;
+  return Math.max(1, baseHits - (enemy.statuses.hitPenalty ?? 0));
+}
+
+function gainPsyPower(
+  amount: number,
+  playerStatuses: StatusEffects,
+  items: string[],
+  psyPowerGainedThisTurn: boolean,
+  popups: FloatingPopup[]
+): { psyPowerGainedThisTurn: boolean; gained: number } {
+  if (amount <= 0) return { psyPowerGainedThisTurn, gained: 0 };
+  const spoonBonus = !psyPowerGainedThisTurn && items.includes('twisted_spoon') ? 1 : 0;
+  const total = amount + spoonBonus;
+  playerStatuses.psyPower = (playerStatuses.psyPower ?? 0) + total;
+  popups.push({
+    id: nextEventId(),
+    targetId: 'player',
+    text: `🔮 +${total} 念力`,
+    color: '#e879f9',
+  });
+  return { psyPowerGainedThisTurn: true, gained: total };
+}
+
+function applySuppressionToEnemy(
+  enemy: EnemyInstance,
+  amount: number,
+  stage: ReturnType<typeof getPokemonStage>,
+  popups: FloatingPopup[]
+): number {
+  if (amount <= 0 || enemy.hp <= 0) return 0;
+  const total = amount + (stage.suppressBonus ?? 0);
+  enemy.statuses.suppression = (enemy.statuses.suppression ?? 0) + total;
+  popups.push({
+    id: nextEventId(),
+    targetId: enemy.uid,
+    text: `🌀 威压 +${total}`,
+    color: '#f472b6',
+  });
+  return total;
+}
+
+function preparePendingScry(
+  drawPile: CardInstance[],
+  discardPile: CardInstance[],
+  scryCount: number,
+  drawAfter: number,
+  sourceLabel: string,
+  items: string[]
+): {
+  drawPile: CardInstance[];
+  discardPile: CardInstance[];
+  pendingScry: CombatState['pendingScry'];
+} {
+  const effectiveCount = scryCount + (items.includes('mind_plate') ? 1 : 0);
+  let dPile = [...drawPile];
+  let disc = [...discardPile];
+  const peeked: CardInstance[] = [];
+
+  for (let i = 0; i < effectiveCount; i++) {
+    if (dPile.length === 0) {
+      if (disc.length === 0) break;
+      dPile = shuffle(disc);
+      disc = [];
+    }
+    const top = dPile.pop();
+    if (top) peeked.push(top);
+  }
+
+  if (peeked.length === 0) {
+    return { drawPile: dPile, discardPile: disc, pendingScry: null };
+  }
+
+  return {
+    drawPile: dPile,
+    discardPile: disc,
+    pendingScry: {
+      cards: peeked,
+      drawAfter,
+      sourceLabel,
+    },
+  };
 }
 
 function drawCards(
@@ -597,12 +1007,26 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
   let isEliteFight = nodeType === 'elite';
 
   const mappedTrainerId = getTrainerIdForNode(nodeType);
-  if (mappedTrainerId) {
+  if (nodeType === 'boss_mirror') {
+    isBossFight = true;
+    trainerId = 'mirror';
+    trainerName = '超梦的精神投影';
+    trainerTitle = '心智镜像试炼 · 面对你自己';
+    relayTotal = 1;
+    enemies = [createMirrorBossEnemy(run)];
+    relayQueue = [];
+  } else if (mappedTrainerId) {
     const enc = TRAINER_ENCOUNTERS[mappedTrainerId];
     isBossFight = true;
     trainerId = enc.id;
     trainerName = enc.trainerName;
-    trainerTitle = enc.trainerTitle;
+    const isMindControlledLeague =
+      Boolean(run.mewtwoMode) &&
+      mappedTrainerId !== 'mewtwo_boss' &&
+      mappedTrainerId !== 'red';
+    trainerTitle = isMindControlledLeague
+      ? `🧬 被超梦支配的 · ${enc.trainerTitle}`
+      : enc.trainerTitle;
     relayTotal = enc.roster.length;
     const [firstId, ...restIds] = enc.roster;
     enemies = [createEnemyInstance(firstId, run.ascension, { isBoss: true })];
@@ -632,17 +1056,38 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     }
   }
 
-  const initialDrawCount = run.items.includes('quick_claw') ? 7 : 5;
+  const initialDrawCount =
+    (run.items.includes('quick_claw') ? 7 : 5) + (stage.turnStartExtraDraw ?? 0);
   const shuffledDeck = shuffle(run.deck.map((c) => ({ ...c })));
   const drawn = drawCards(shuffledDeck, [], [], initialDrawCount);
   const popups: FloatingPopup[] = [];
+  let psyPowerGainedThisTurn = false;
+
+  if ((stage.turnStartPsyPower ?? 0) > 0) {
+    const gp = gainPsyPower(
+      stage.turnStartPsyPower!,
+      playerStatuses,
+      run.items,
+      psyPowerGainedThisTurn,
+      popups
+    );
+    psyPowerGainedThisTurn = gp.psyPowerGainedThisTurn;
+  }
+  if (run.items.includes('mind_plate')) {
+    for (const enemy of enemies) {
+      applySuppressionToEnemy(enemy, 2, stage, popups);
+    }
+  }
 
   const log: CombatLogEntry[] = [
     {
       id: nextEventId(),
-      text: trainerName
-        ? `${trainerTitle}「${trainerName}」发起了挑战！派出了首发：${enemies[0].name}（1/${relayTotal}）！`
-        : `遭遇了 ${enemies.map((e) => e.name).join('、')}！`,
+      text:
+        nodeType === 'boss_mirror'
+          ? `🔮 超梦的念力具现出了你的镜像：${enemies[0].name}（复刻了你当前牌组的核心招式）！`
+          : trainerName
+            ? `${trainerTitle}「${trainerName}」发起了挑战！派出了首发：${enemies[0].name}（1/${relayTotal}）！`
+            : `遭遇了 ${enemies.map((e) => e.name).join('、')}！`,
       tone: 'system',
     },
   ];
@@ -667,6 +1112,9 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     playedSkillThisTurn: false,
     appliedFrostThisTurn: false,
     exhaustedThisTurn: false,
+    psyPowerGainedThisTurn,
+    psychoCutDrawnThisTurn: false,
+    absoluteDominionUsed: false,
     cardsPlayedThisTurn: 0,
     focusSashUsed: false,
     sitrusUsed: false,
@@ -682,12 +1130,18 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     relayQueue,
     relayTotal,
     relayDefeated: 0,
-    relayBanner: trainerName ? `${trainerTitle} ${trainerName} 派出了 ${enemies[0].name}！` : null,
+    relayBanner:
+      nodeType === 'boss_mirror'
+        ? `镜像试炼：击败与你同源的 ${enemies[0].name}！`
+        : trainerName
+          ? `${trainerTitle} ${trainerName} 派出了 ${enemies[0].name}！`
+          : null,
     lastAnimKey: 1,
     playerAnim: 'idle',
     hitEnemyUids: [],
     pendingSolarBeam: null,
     pendingPhantomStrike: null,
+    pendingScry: null,
   };
 }
 
@@ -1049,7 +1503,7 @@ export function playCardInCombat(
   targetEnemyUid?: string
 ): RunState {
   const combat = run.combat;
-  if (!combat || combat.phase !== 'player_turn') return run;
+  if (!combat || combat.phase !== 'player_turn' || combat.pendingScry) return run;
 
   const cardIdx = combat.hand.findIndex((c) => c.uid === cardUid);
   if (cardIdx === -1) return run;
@@ -1099,12 +1553,17 @@ export function playCardInCombat(
   const wasFireAlreadyPlayed = combat.playedFireThisTurn;
   const wasSkillAlreadyPlayed = combat.playedSkillThisTurn;
   let exhaustedThisTurn = Boolean(combat.exhaustedThisTurn);
+  let psyPowerGainedThisTurn = Boolean(combat.psyPowerGainedThisTurn);
+  let psychoCutDrawnThisTurn = Boolean(combat.psychoCutDrawnThisTurn);
+  let absoluteDominionUsed = Boolean(combat.absoluteDominionUsed);
   let extraDrawFromExhaust = 0;
+  let extraDrawFromPsy = 0;
   const cardsPlayedBefore = combat.cardsPlayedThisTurn;
   const nextCardsPlayed = cardsPlayedBefore + 1;
 
   let pendingSolarBeam = combat.pendingSolarBeam;
   let pendingPhantomStrike = combat.pendingPhantomStrike ?? null;
+  let pendingScry: CombatState['pendingScry'] = null;
   const anyEnemySleeping = enemies.some((e) => e.hp > 0 && e.statuses.sleep > 0);
 
   // 1. Self HP loss (Flare Blitz / Belly Drum)
@@ -1440,6 +1899,124 @@ export function playCardInCombat(
       color: '#e879f9',
     });
   }
+  if (vals.psyPower) {
+    const gp = gainPsyPower(
+      vals.psyPower,
+      playerStatuses,
+      run.items,
+      psyPowerGainedThisTurn,
+      popups
+    );
+    psyPowerGainedThisTurn = gp.psyPowerGainedThisTurn;
+  }
+  // 精神转移：默认丢弃最左侧最多 2 张手牌，每弃 1 张获得格挡与念力
+  if (vals.discardLeftmostUpTo && hand.length > 0) {
+    const count = Math.min(vals.discardLeftmostUpTo, hand.length);
+    const discarded = hand.slice(0, count);
+    hand = hand.slice(count);
+    discardPile.push(...discarded);
+    if (vals.blockPerDiscard) {
+      const bGain = vals.blockPerDiscard * count;
+      playerBlock += bGain;
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: `+${bGain} 盾`,
+        color: '#60a5fa',
+      });
+    }
+    if (vals.psyPowerPerDiscard) {
+      const gp = gainPsyPower(
+        vals.psyPowerPerDiscard * count,
+        playerStatuses,
+        run.items,
+        psyPowerGainedThisTurn,
+        popups
+      );
+      psyPowerGainedThisTurn = gp.psyPowerGainedThisTurn;
+    }
+    log.push({
+      id: nextEventId(),
+      text: `🔮「${def.name}」丢弃了最左侧 ${count} 张手牌（${discarded.map((c) => getCardDef(c.defId).name).join('、')}）！`,
+      tone: 'system',
+    });
+  }
+  // 自我暗示：复制手牌中最左侧 1 张非稀有牌置入抽牌堆顶，本场费用 -1 (或变 0)
+  if (vals.copyNonRareToDrawTop) {
+    const copyCandidate = hand.find((c) => {
+      const cDef = getCardDef(c.defId);
+      return cDef.rarity !== 'rare' && cDef.cardType !== 'status';
+    });
+    if (copyCandidate) {
+      const cDef = getCardDef(copyCandidate.defId);
+      const origCost = getCardCost(copyCandidate, combat);
+      const nextCost = vals.copyDiscountToZero ? 0 : Math.max(0, origCost - 1);
+      const clone: CardInstance = {
+        uid: nextUid('copy'),
+        defId: copyCandidate.defId,
+        upgraded: copyCandidate.upgraded,
+        combatCostOverride: nextCost,
+      };
+      drawPile.push(clone); // top of drawPile!
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: `🔮 复制「${cDef.name}」(${nextCost}费)`,
+        color: '#e879f9',
+      });
+      log.push({
+        id: nextEventId(),
+        text: `🔮「自我暗示」复制了「${cDef.name}」（本场费用 ${nextCost}）并置于抽牌堆顶！`,
+        tone: 'system',
+      });
+    }
+  }
+  if (vals.autoScryPerTurn) {
+    playerStatuses.autoScryPerTurn = (playerStatuses.autoScryPerTurn ?? 0) + vals.autoScryPerTurn;
+  }
+  if (vals.scryDiscardDmg) {
+    playerStatuses.scryDiscardDmg = (playerStatuses.scryDiscardDmg ?? 0) + vals.scryDiscardDmg;
+  }
+  if (vals.psyPowerPerStackBonus) {
+    playerStatuses.psyPowerPerStackBonus = Math.max(
+      playerStatuses.psyPowerPerStackBonus ?? 0,
+      vals.psyPowerPerStackBonus
+    );
+  }
+  if (vals.retainPsyPowerCap) {
+    playerStatuses.retainPsyPowerCap = Math.max(
+      playerStatuses.retainPsyPowerCap ?? 0,
+      vals.retainPsyPowerCap
+    );
+  }
+  if (vals.suppressAllEnemies) {
+    for (let i = 0; i < enemies.length; i++) {
+      if (enemies[i].hp > 0) {
+        applySuppressionToEnemy(enemies[i], vals.suppressAllEnemies, stage, popups);
+      }
+    }
+  }
+  if (vals.convertEnemyIntentToSuppress) {
+    for (let i = 0; i < enemies.length; i++) {
+      if (enemies[i].hp > 0 && enemies[i].currentMove.damage) {
+        const intentDmg = computeEnemyIntentDamage(
+          enemies[i],
+          playerStatuses,
+          enemies[i].currentMove,
+          run.ascension,
+          enemies
+        );
+        if (intentDmg > 0) {
+          applySuppressionToEnemy(enemies[i], intentDmg, stage, popups);
+        }
+      }
+    }
+    log.push({
+      id: nextEventId(),
+      text: '🌀「戏法空间」扭曲了攻势，将敌方当前攻击意图转化为等额「威压」！',
+      tone: 'block',
+    });
+  }
   if (vals.sunnyBurnPerTurn) playerStatuses.sunnyBurn += vals.sunnyBurnPerTurn;
   if (vals.extraDrawPerTurn) playerStatuses.tailwindDraw += vals.extraDrawPerTurn;
   if (vals.waterPressurePerTurn) playerStatuses.waterPressurePerTurn += vals.waterPressurePerTurn;
@@ -1574,6 +2151,30 @@ export function playCardInCombat(
   const poisonBonus = run.items.includes('black_sludge') ? 1 : 0;
   const nextAppliedFrostThisTurn = Boolean(combat.appliedFrostThisTurn || vals.frost);
 
+  // 幻象光线：攻击前检查目标是否带有威压
+  let psyBeamTriggered = false;
+  if (vals.bonusPsyPowerIfTargetSuppressed) {
+    psyBeamTriggered = targetIndices.some(
+      (idx) => idx >= 0 && enemies[idx] && enemies[idx].hp > 0 && (enemies[idx].statuses.suppression ?? 0) > 0
+    );
+  }
+
+  // 精神利刃：若当前拥有至少 3 层念力，抽 1 张牌（每回合限 1 次）
+  if (
+    vals.drawIfPsyPowerAtLeast &&
+    !psychoCutDrawnThisTurn &&
+    (playerStatuses.psyPower ?? 0) >= vals.drawIfPsyPowerAtLeast
+  ) {
+    extraDrawFromPsy += 1;
+    psychoCutDrawnThisTurn = true;
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: '🔮 利刃共鸣 +1牌',
+      color: '#e879f9',
+    });
+  }
+
   const runForDmg: RunState = { ...run, hp: nextHp };
   // Use updated exhaustPile (for Shadow Ball) and snapshot hand count for Poltergeist
   const combatForDmg: CombatState = {
@@ -1589,13 +2190,14 @@ export function playCardInCombat(
             defId: 'shadow_token',
             upgraded: false,
           }))
-        : combat.hand,
+        : hand,
   };
   let totalHpDealtForLifesteal = 0;
   let resolvedDirectAttack = false;
 
   for (const idx of targetIndices) {
     if (idx < 0 || !enemies[idx] || enemies[idx].hp <= 0) continue;
+    const hpBeforeAttack = enemies[idx].hp;
 
     if (vals.fixedTrueDamage !== undefined) {
       resolvedDirectAttack = true;
@@ -1640,6 +2242,7 @@ export function playCardInCombat(
         const dmg = computeCardDamage(runForDmg, combatForDmg, card, enemies[idx]);
         const res = dealDamageToEnemy(enemies[idx], dmg, popups, log, {
           isDirectAttack: true,
+          ignoreBlock: Boolean(vals.ignoreEnemyBlock),
         });
         enemies[idx] = res.enemy;
         totalHpDealtForLifesteal += res.hpLost;
@@ -1664,7 +2267,70 @@ export function playCardInCombat(
       }
     }
 
+    // 波导弹：若击杀敌人，返还 1 点能量！
+    if (vals.refundEnergyOnKill && hpBeforeAttack > 0 && enemies[idx].hp <= 0) {
+      energy += vals.refundEnergyOnKill;
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: `🔵 击杀回 +${vals.refundEnergyOnKill}费`,
+        color: '#38bdf8',
+      });
+    }
+
     if (enemies[idx].hp > 0) {
+      if (vals.suppress) {
+        applySuppressionToEnemy(enemies[idx], vals.suppress, stage, popups);
+      }
+      if (vals.reduceAttackHitsOrVuln && enemies[idx].currentMove.damage) {
+        const effHits = getEffectiveEnemyHits(enemies[idx], enemies[idx].currentMove);
+        if (effHits > 1) {
+          enemies[idx].statuses.hitPenalty = (enemies[idx].statuses.hitPenalty ?? 0) + 1;
+          popups.push({
+            id: nextEventId(),
+            targetId: enemies[idx].uid,
+            text: '🚫 攻击段数 -1',
+            color: '#e879f9',
+          });
+          log.push({
+            id: nextEventId(),
+            text: `🚫「定身法」压制了 ${enemies[idx].name}，本回合攻击段数 -1！`,
+            tone: 'block',
+          });
+        } else {
+          enemies[idx].statuses.vulnerable += 1;
+          popups.push({
+            id: nextEventId(),
+            targetId: enemies[idx].uid,
+            text: '+1 易伤',
+            color: '#fca5a5',
+          });
+        }
+      }
+      if (vals.stunIfAttackReducedToZero && !absoluteDominionUsed && enemies[idx].currentMove.damage) {
+        const reducedDmg = computeEnemyIntentDamage(
+          enemies[idx],
+          playerStatuses,
+          enemies[idx].currentMove,
+          run.ascension,
+          enemies
+        );
+        if (reducedDmg <= 0) {
+          enemies[idx].statuses.dominionStun = 1;
+          absoluteDominionUsed = true;
+          popups.push({
+            id: nextEventId(),
+            targetId: enemies[idx].uid,
+            text: '👑 绝对支配·跳过回合!',
+            color: '#facc15',
+          });
+          log.push({
+            id: nextEventId(),
+            text: `👑「绝对支配」将 ${enemies[idx].name} 的攻击压制至 0，迫使其跳过本回合行动！`,
+            tone: 'block',
+          });
+        }
+      }
       if (vals.curse) {
         applyCurseToEnemy(enemies[idx], vals.curse, run.items, popups);
       }
@@ -1699,9 +2365,9 @@ export function playCardInCombat(
         });
       }
       if (vals.sealIntent) {
-        const enemyDef = getEnemyDef(enemies[idx].defId);
+        const enemyMoves = getEnemyMoveList(enemies[idx]);
         const sealedMove = enemies[idx].currentMove;
-        const otherMoves = enemyDef.moves.filter((m) => m.id !== sealedMove.id);
+        const otherMoves = enemyMoves.filter((m) => m.id !== sealedMove.id);
         if (otherMoves.length > 0) {
           enemies[idx].moveCooldowns = {
             ...(enemies[idx].moveCooldowns ?? {}),
@@ -1709,7 +2375,7 @@ export function playCardInCombat(
           };
           const replacement = weightedPickMove(otherMoves);
           enemies[idx].currentMove = replacement;
-          enemies[idx].moveIndex = enemyDef.moves.findIndex((m) => m.id === replacement.id);
+          enemies[idx].moveIndex = enemyMoves.findIndex((m) => m.id === replacement.id);
           popups.push({
             id: nextEventId(),
             targetId: enemies[idx].uid,
@@ -1836,6 +2502,23 @@ export function playCardInCombat(
     playerStatuses.nextAttackBonusPct = 0;
   }
 
+  // Consume PsyPower after an attack card resolves (unless Psycho Cut keepPsyPower!)
+  if (resolvedDirectAttack && !vals.keepPsyPower && (playerStatuses.psyPower ?? 0) > 0) {
+    playerStatuses.psyPower = 0;
+  }
+
+  // 幻象光线：若目标带有威压，攻击后获得额外念力！
+  if (psyBeamTriggered && vals.bonusPsyPowerIfTargetSuppressed) {
+    const gp = gainPsyPower(
+      vals.bonusPsyPowerIfTargetSuppressed,
+      playerStatuses,
+      run.items,
+      psyPowerGainedThisTurn,
+      popups
+    );
+    psyPowerGainedThisTurn = gp.psyPowerGainedThisTurn;
+  }
+
   // Consume Water Pressure after Hydro Cannon fires
   if (shouldConsumePressure) {
     playerStatuses.waterPressure = 0;
@@ -1956,17 +2639,9 @@ export function playCardInCombat(
     });
   }
 
-  cardsToDraw += extraDrawFromExhaust;
+  cardsToDraw += extraDrawFromExhaust + extraDrawFromPsy;
 
-  if (cardsToDraw > 0) {
-    const drawn = drawCards(drawPile, discardPile, hand, cardsToDraw);
-    drawPile = drawn.drawPile;
-    discardPile = drawn.discardPile;
-    hand = drawn.hand;
-    applyOnDrawCardEffects(drawn.newlyDrawn, playerStatuses, run.items, popups, log);
-  }
-
-  // 菊子 · 耿鬼【诅咒之躯】：每当你打出 3 张牌，向弃牌堆塞入 1 张「噩梦」
+  // 菊子·耿鬼【诅咒之躯】& Mega 超梦 Y【精神支配】：每当你打出 3 张牌，塞入污染牌！
   for (let i = 0; i < enemies.length; i++) {
     if (enemies[i].hp > 0 && enemies[i].passive?.id === 'cursed_body') {
       const nextCount = (enemies[i].passiveCounter ?? 0) + 1;
@@ -1982,6 +2657,27 @@ export function playCardInCombat(
         log.push({
           id: nextEventId(),
           text: `👻 ${enemies[i].name} 发动【诅咒之躯】：往你的弃牌堆塞入了 1 张「👻 噩梦」！`,
+          tone: 'damage',
+        });
+      } else {
+        enemies[i].passiveCounter = nextCount;
+      }
+    } else if (enemies[i].hp > 0 && enemies[i].passive?.id === 'mind_control') {
+      const nextCount = (enemies[i].passiveCounter ?? 0) + 1;
+      if (nextCount >= 3) {
+        enemies[i].passiveCounter = 0;
+        const statusId = Math.random() < 0.5 ? 'status_nightmare' : 'status_static';
+        const stDef = getCardDef(statusId);
+        discardPile.push(createStatusCardInstance(statusId));
+        popups.push({
+          id: nextEventId(),
+          targetId: enemies[i].uid,
+          text: `🧬 精神支配 +1${stDef.name}!`,
+          color: '#e879f9',
+        });
+        log.push({
+          id: nextEventId(),
+          text: `🧬 ${enemies[i].name} 发动【精神支配】：往你的弃牌堆塞入了 1 张「${stDef.name}」！`,
           tone: 'damage',
         });
       } else {
@@ -2018,6 +2714,34 @@ export function playCardInCombat(
   const allDead = enemies.every((e) => e.hp <= 0) && relayRes.relayQueue.length === 0;
   const nextPhase: CombatState['phase'] = allDead ? 'victory' : 'player_turn';
 
+  // 若卡牌附带占卜（且战斗尚未结束），进入交互式占卜选牌（延后抽牌直到占卜完成）
+  if (!allDead && vals.scry && vals.scry > 0) {
+    const scryRes = preparePendingScry(
+      drawPile,
+      discardPile,
+      vals.scry,
+      cardsToDraw,
+      `${def.name}${card.upgraded ? '+' : ''}`,
+      run.items
+    );
+    drawPile = scryRes.drawPile;
+    discardPile = scryRes.discardPile;
+    pendingScry = scryRes.pendingScry;
+    if (!pendingScry && cardsToDraw > 0) {
+      const drawn = drawCards(drawPile, discardPile, hand, cardsToDraw);
+      drawPile = drawn.drawPile;
+      discardPile = drawn.discardPile;
+      hand = drawn.hand;
+      applyOnDrawCardEffects(drawn.newlyDrawn, playerStatuses, run.items, popups, log);
+    }
+  } else if (cardsToDraw > 0 && !allDead) {
+    const drawn = drawCards(drawPile, discardPile, hand, cardsToDraw);
+    drawPile = drawn.drawPile;
+    discardPile = drawn.discardPile;
+    hand = drawn.hand;
+    applyOnDrawCardEffects(drawn.newlyDrawn, playerStatuses, run.items, popups, log);
+  }
+
   if (allDead) {
     nextHp = applyPostVictoryHeals(run, nextHp, log);
   }
@@ -2046,6 +2770,9 @@ export function playCardInCombat(
       playedSkillThisTurn: wasSkillAlreadyPlayed || def.cardType === 'skill',
       appliedFrostThisTurn: nextAppliedFrostThisTurn,
       exhaustedThisTurn,
+      psyPowerGainedThisTurn,
+      psychoCutDrawnThisTurn,
+      absoluteDominionUsed,
       cardsPlayedThisTurn: nextCardsPlayed,
       sitrusUsed,
       phase: nextPhase,
@@ -2062,13 +2789,144 @@ export function playCardInCombat(
       hitEnemyUids,
       pendingSolarBeam,
       pendingPhantomStrike,
+      pendingScry,
+    },
+  };
+}
+
+export function resolveScryInCombat(run: RunState, discardUids: string[]): RunState {
+  const combat = run.combat;
+  if (!combat || combat.phase !== 'player_turn' || !combat.pendingScry) return run;
+
+  const stage = getPokemonStage(run.pokemonLineId, run.stageIndex);
+  const scry = combat.pendingScry;
+  const discardSet = new Set(discardUids);
+  const discarded: CardInstance[] = [];
+  const kept: CardInstance[] = [];
+
+  for (const c of scry.cards) {
+    if (discardSet.has(c.uid)) {
+      discarded.push(c);
+    } else {
+      kept.push(c);
+    }
+  }
+
+  // Push kept cards back onto top of drawPile so kept[0] is drawn first!
+  let drawPile = [...combat.drawPile, ...[...kept].reverse()];
+  let discardPile = [...combat.discardPile, ...discarded];
+  let hand = [...combat.hand];
+  let playerBlock = combat.playerBlock;
+  const playerStatuses: StatusEffects = { ...combat.playerStatuses };
+  let enemies = combat.enemies.map((e) => ({
+    ...e,
+    statuses: { ...e.statuses },
+    moveCooldowns: { ...(e.moveCooldowns ?? {}) },
+  }));
+  const popups: FloatingPopup[] = [];
+  const log = [...combat.log];
+  const hitEnemyUids: string[] = [];
+
+  if (discarded.length > 0) {
+    if ((stage.scryDiscardBlock ?? 0) > 0) {
+      const bGain = stage.scryDiscardBlock! * discarded.length;
+      playerBlock += bGain;
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: `🔮 +${bGain} 占卜盾`,
+        color: '#e879f9',
+      });
+    }
+    if ((playerStatuses.scryDiscardDmg ?? 0) > 0) {
+      for (let d = 0; d < discarded.length; d++) {
+        const aliveIndices = enemies
+          .map((e, idx) => (e.hp > 0 ? idx : -1))
+          .filter((idx) => idx !== -1);
+        if (aliveIndices.length === 0) break;
+        const pickIdx = aliveIndices[Math.floor(Math.random() * aliveIndices.length)];
+        const res = dealDamageToEnemy(
+          enemies[pickIdx],
+          playerStatuses.scryDiscardDmg,
+          popups,
+          log,
+          { popupLabel: `👁️ -${playerStatuses.scryDiscardDmg}`, color: '#e879f9' }
+        );
+        enemies[pickIdx] = res.enemy;
+        hitEnemyUids.push(enemies[pickIdx].uid);
+      }
+    }
+  }
+
+  log.push({
+    id: nextEventId(),
+    text: `🔮「${scry.sourceLabel}」占卜完成：丢弃 ${discarded.length} 张，保留 ${kept.length} 张在牌堆顶。`,
+    tone: 'system',
+  });
+
+  const newlyDefeated = enemies.filter(
+    (e, i) => e.hp <= 0 && combat.enemies[i].hp > 0
+  ).length;
+
+  const relayRes = maybeAdvanceTrainerRelay(
+    enemies,
+    combat.relayQueue,
+    combat.relayDefeated,
+    combat.relayTotal,
+    combat.trainerName,
+    run.ascension,
+    stage,
+    run.items,
+    discardPile,
+    popups,
+    log
+  );
+  enemies = relayRes.enemies;
+
+  const allDead = enemies.every((e) => e.hp <= 0) && relayRes.relayQueue.length === 0;
+  let nextHp = run.hp;
+  if (allDead) {
+    nextHp = applyPostVictoryHeals(run, nextHp, log);
+  } else if (scry.drawAfter > 0) {
+    const drawn = drawCards(drawPile, discardPile, hand, scry.drawAfter);
+    drawPile = drawn.drawPile;
+    discardPile = drawn.discardPile;
+    hand = drawn.hand;
+    applyOnDrawCardEffects(drawn.newlyDrawn, playerStatuses, run.items, popups, log);
+  }
+
+  return {
+    ...run,
+    hp: nextHp,
+    stats: {
+      ...run.stats,
+      enemiesDefeated: run.stats.enemiesDefeated + newlyDefeated,
+      elitesDefeated: run.stats.elitesDefeated + (allDead && combat.isEliteFight ? 1 : 0),
+    },
+    combat: {
+      ...combat,
+      playerBlock,
+      playerStatuses,
+      enemies,
+      drawPile,
+      hand,
+      discardPile,
+      phase: allDead ? 'victory' : 'player_turn',
+      pendingScry: null,
+      log: log.slice(-20),
+      popups,
+      relayQueue: relayRes.relayQueue,
+      relayDefeated: relayRes.relayDefeated,
+      relayBanner: relayRes.relayBanner,
+      lastAnimKey: combat.lastAnimKey + 1,
+      hitEnemyUids,
     },
   };
 }
 
 export function endPlayerTurn(run: RunState): RunState {
   const combat = run.combat;
-  if (!combat || combat.phase !== 'player_turn') return run;
+  if (!combat || combat.phase !== 'player_turn' || combat.pendingScry) return run;
 
   const stage = getPokemonStage(run.pokemonLineId, run.stageIndex);
   let nextHp = run.hp;
@@ -2241,7 +3099,7 @@ export function endPlayerTurn(run: RunState): RunState {
     if (enemy.hp <= 0) continue;
 
     enemy.block = 0;
-    // 冠军青绿 · 水箭龟【激流装甲】：每回合开始自带 10 点基础格挡
+    // 冠军青绿·水箭龟【激流装甲】/ 超梦【超能护幕/精神支配】：每回合开始自带基础格挡
     if (enemy.passive?.id === 'torrent_armor') {
       enemy.block += 10;
       popups.push({
@@ -2250,12 +3108,36 @@ export function endPlayerTurn(run: RunState): RunState {
         text: '🛡️ 激流装甲 +10',
         color: '#38bdf8',
       });
+    } else if (
+      enemy.passive?.id === 'psychic_barrier' ||
+      enemy.passive?.id === 'mind_control'
+    ) {
+      enemy.block += 12;
+      popups.push({
+        id: nextEventId(),
+        targetId: enemy.uid,
+        text: '🔮 念力护幕 +12',
+        color: '#e879f9',
+      });
     }
     const move = enemy.currentMove;
 
-    // 1. Check Frozen / Sleep before enemy acts!
+    // 1. Check Frozen / Sleep / Dominion Stun before enemy acts!
     let justThawedThisTurn = false;
-    if (enemy.statuses.frozen > 0) {
+    if ((enemy.statuses.dominionStun ?? 0) > 0) {
+      enemy.statuses.dominionStun = Math.max(0, (enemy.statuses.dominionStun ?? 0) - 1);
+      popups.push({
+        id: nextEventId(),
+        targetId: enemy.uid,
+        text: '👑 绝对支配·跳过!',
+        color: '#facc15',
+      });
+      log.push({
+        id: nextEventId(),
+        text: `👑 ${enemy.name} 受到「绝对支配」压制，跳过了本回合行动！`,
+        tone: 'block',
+      });
+    } else if (enemy.statuses.frozen > 0) {
       enemy.statuses.frozen = Math.max(0, enemy.statuses.frozen - 1);
       if (enemy.statuses.frozen === 0) {
         enemy.statuses.freezeImmune = 1;
@@ -2328,7 +3210,7 @@ export function endPlayerTurn(run: RunState): RunState {
         // 混乱机制：敌人的下一次攻击改为打自己（50%伤害），不消耗隐形，不打断日光束！
         if ((enemy.statuses.confused ?? 0) > 0) {
           enemy.statuses.confused = Math.max(0, (enemy.statuses.confused ?? 0) - 1);
-          const hits = move.hits ?? 1;
+          const hits = getEffectiveEnemyHits(enemy, move);
           for (let h = 0; h < hits; h++) {
             if (enemy.hp <= 0) break;
             const baseAttack = computeEnemyIntentDamage(
@@ -2368,7 +3250,7 @@ export function endPlayerTurn(run: RunState): RunState {
               tone: 'damage',
             });
           }
-          const hits = move.hits ?? 1;
+          const hits = getEffectiveEnemyHits(enemy, move);
           for (let h = 0; h < hits; h++) {
             if (nextHp <= 0) break;
             let dmg = computeEnemyIntentDamage(enemy, playerStatuses, move, run.ascension, enemies);
@@ -2502,8 +3384,8 @@ export function endPlayerTurn(run: RunState): RunState {
       const nextConsecutive = enemy.lastMoveId === move.id ? (enemy.consecutiveCount ?? 0) + 1 : 1;
       const nextTurnsActed = (enemy.turnsActed ?? 0) + 1;
 
-      const enemyDef = getEnemyDef(enemy.defId);
-      const picked = pickNextEnemyMove(enemyDef, {
+      const enemyMoves = getEnemyMoveList(enemy);
+      const picked = pickNextEnemyMoveFromList(enemyMoves, {
         turnsActed: nextTurnsActed,
         lastMoveId: move.id,
         consecutiveCount: nextConsecutive,
@@ -2631,6 +3513,8 @@ export function endPlayerTurn(run: RunState): RunState {
 
     if (enemy.statuses.weak > 0) enemy.statuses.weak -= 1;
     if (enemy.statuses.vulnerable > 0) enemy.statuses.vulnerable -= 1;
+    enemy.statuses.suppression = 0;
+    enemy.statuses.hitPenalty = 0;
     if (!justThawedThisTurn && (enemy.statuses.freezeImmune ?? 0) > 0) {
       enemy.statuses.freezeImmune = Math.max(0, (enemy.statuses.freezeImmune ?? 0) - 1);
     }
@@ -2985,12 +3869,65 @@ export function endPlayerTurn(run: RunState): RunState {
     });
   }
 
+  // 念力回合末结算：保留至多 retainPsyPowerCap 层（超能过载保留 2 层），其余清空
+  const retainPsyCap = playerStatuses.retainPsyPowerCap ?? 0;
+  playerStatuses.psyPower = Math.min(playerStatuses.psyPower ?? 0, retainPsyCap);
+
+  let nextPsyPowerGainedThisTurn = false;
+  if ((stage.turnStartPsyPower ?? 0) > 0) {
+    const gp = gainPsyPower(
+      stage.turnStartPsyPower!,
+      playerStatuses,
+      run.items,
+      nextPsyPowerGainedThisTurn,
+      popups
+    );
+    nextPsyPowerGainedThisTurn = gp.psyPowerGainedThisTurn;
+  }
+
+  if (run.items.includes('mind_plate')) {
+    for (let i = 0; i < enemies.length; i++) {
+      if (enemies[i].hp > 0) {
+        applySuppressionToEnemy(enemies[i], 2, stage, popups);
+      }
+    }
+  }
+
   const nextEnergy = Math.max(0, combat.maxEnergy + playerStatuses.nextTurnEnergy);
   playerStatuses.nextTurnEnergy = 0;
 
-  const drawCount = 5 + playerStatuses.tailwindDraw;
-  const drawn = drawCards(drawPile, discardPile, [], drawCount);
-  applyOnDrawCardEffects(drawn.newlyDrawn, playerStatuses, run.items, popups, log);
+  const drawCount = 5 + playerStatuses.tailwindDraw + (stage.turnStartExtraDraw ?? 0);
+  let nextDrawPile = drawPile;
+  let nextDiscardPile = discardPile;
+  let nextHand: CardInstance[] = [];
+  let nextPendingScry: CombatState['pendingScry'] = null;
+
+  if ((playerStatuses.autoScryPerTurn ?? 0) > 0) {
+    const scryRes = preparePendingScry(
+      nextDrawPile,
+      nextDiscardPile,
+      playerStatuses.autoScryPerTurn,
+      drawCount,
+      '全知视界',
+      run.items
+    );
+    nextDrawPile = scryRes.drawPile;
+    nextDiscardPile = scryRes.discardPile;
+    nextPendingScry = scryRes.pendingScry;
+    if (!nextPendingScry) {
+      const drawn = drawCards(nextDrawPile, nextDiscardPile, [], drawCount);
+      nextDrawPile = drawn.drawPile;
+      nextDiscardPile = drawn.discardPile;
+      nextHand = drawn.hand;
+      applyOnDrawCardEffects(drawn.newlyDrawn, playerStatuses, run.items, popups, log);
+    }
+  } else {
+    const drawn = drawCards(nextDrawPile, nextDiscardPile, [], drawCount);
+    nextDrawPile = drawn.drawPile;
+    nextDiscardPile = drawn.discardPile;
+    nextHand = drawn.hand;
+    applyOnDrawCardEffects(drawn.newlyDrawn, playerStatuses, run.items, popups, log);
+  }
 
   return {
     ...run,
@@ -3007,15 +3944,17 @@ export function endPlayerTurn(run: RunState): RunState {
       playerBlock: retainedBlock,
       playerStatuses,
       enemies,
-      drawPile: drawn.drawPile,
-      hand: drawn.hand,
-      discardPile: drawn.discardPile,
+      drawPile: nextDrawPile,
+      hand: nextHand,
+      discardPile: nextDiscardPile,
       exhaustPile,
       selectedCardUid: null,
       playedFireThisTurn: false,
       playedSkillThisTurn: false,
       appliedFrostThisTurn: false,
       exhaustedThisTurn: false,
+      psyPowerGainedThisTurn: nextPsyPowerGainedThisTurn,
+      psychoCutDrawnThisTurn: false,
       cardsPlayedThisTurn: 0,
       focusSashUsed,
       sitrusUsed,
@@ -3030,6 +3969,7 @@ export function endPlayerTurn(run: RunState): RunState {
       hitEnemyUids,
       pendingSolarBeam: null,
       pendingPhantomStrike: null,
+      pendingScry: nextPendingScry,
     },
   };
 }

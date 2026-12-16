@@ -14,6 +14,7 @@ export const DEFAULT_META: MetaProgress = {
   clearedAscensions: [],
   unlockedPokemon: [...DEFAULT_STARTERS],
   redDefeated: false,
+  mewtwoDefeated: false,
   totalRuns: 0,
   totalWins: 0,
 };
@@ -51,6 +52,7 @@ export function migrateMeta(raw: unknown): MetaProgress {
     clearedAscensions: cleared,
     unlockedPokemon: mergedUnlocked,
     redDefeated: Boolean(obj.redDefeated),
+    mewtwoDefeated: Boolean(obj.mewtwoDefeated),
     totalRuns: typeof obj.totalRuns === 'number' && obj.totalRuns >= 0 ? obj.totalRuns : 0,
     totalWins: typeof obj.totalWins === 'number' && obj.totalWins >= 0 ? obj.totalWins : 0,
   };
@@ -135,6 +137,7 @@ export function importMetaBackupCode(
         new Set([...current.unlockedPokemon, ...imported.unlockedPokemon])
       ),
       redDefeated: current.redDefeated || imported.redDefeated,
+      mewtwoDefeated: Boolean(current.mewtwoDefeated || imported.mewtwoDefeated),
       totalRuns: Math.max(current.totalRuns, imported.totalRuns),
       totalWins: Math.max(current.totalWins, imported.totalWins),
     };
