@@ -1141,7 +1141,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
   },
 
   // =========================================================
-  // 👻 幽灵系 / 鬼斯-耿鬼线 (18 张精选牌 + 1 张衍生 Token)
+  // 👻 幽灵系 / 鬼斯-耿鬼线 (22 张精选牌 + 1 张衍生 Token)
   // =========================================================
   shadow_token: {
     id: 'shadow_token',
@@ -1175,6 +1175,64 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     base: { damage: 4 },
     upgraded: { damage: 6 },
     description: (u) => `0费：造成 ${u ? 6 : 4} 点伤害。消耗。`,
+  },
+  shadow_punch_card: {
+    id: 'shadow_punch_card',
+    name: '暗影拳',
+    pool: 'type:ghost',
+    element: 'ghost',
+    cardType: 'attack',
+    rarity: 'common',
+    archetypeTag: '亡魂',
+    cost: 1,
+    target: 'enemy',
+    base: { damage: 8, ignoreWeak: true, addTokenToHand: { cardId: 'shadow_token', count: 1 } },
+    upgraded: { damage: 11, ignoreWeak: true, addTokenToHand: { cardId: 'shadow_token', count: 1 } },
+    description: (u) =>
+      `造成 ${u ? 11 : 8} 点伤害（无视虚弱），并将 1 张 0 费消耗牌「幽影」加入手牌。`,
+  },
+  shadow_claw: {
+    id: 'shadow_claw',
+    name: '暗影爪',
+    pool: 'type:ghost',
+    element: 'ghost',
+    cardType: 'attack',
+    rarity: 'common',
+    archetypeTag: '诅咒',
+    cost: 1,
+    target: 'enemy',
+    base: { damage: 9, bonusDrawIfTargetCursed: 1 },
+    upgraded: { damage: 13, bonusDrawIfTargetCursed: 1 },
+    description: (u) => `造成 ${u ? 13 : 9} 点幽灵伤害；若目标带有「诅咒」，额外抽 1 张牌。`,
+  },
+  ominous_wind: {
+    id: 'ominous_wind',
+    name: '奇异之风',
+    pool: 'type:ghost',
+    element: 'ghost',
+    cardType: 'attack',
+    rarity: 'common',
+    archetypeTag: '诅咒',
+    cost: 1,
+    target: 'all_enemies',
+    base: { damage: 7, curse: 1 },
+    upgraded: { damage: 10, curse: 2 },
+    description: (u) => `对所有敌人造成 ${u ? 10 : 7} 点伤害，并施加 ${u ? 2 : 1} 层「诅咒」。`,
+  },
+  phantom_barrage: {
+    id: 'phantom_barrage',
+    name: '怨灵连击',
+    pool: 'signature:gastly',
+    element: 'ghost',
+    cardType: 'attack',
+    rarity: 'uncommon',
+    archetypeTag: '亡魂',
+    cost: 1,
+    target: 'enemy',
+    base: { damage: 5, hits: 2, exhaustLeftmostForBonusHit: 1 },
+    upgraded: { damage: 7, hits: 2, exhaustLeftmostForBonusHit: 1 },
+    description: (u) =>
+      `造成 ${u ? 7 : 5}×2 点幽灵伤害；若手中还有其他牌，消耗最左侧 1 张牌并追加 1 次攻击（变为 ×3）！`,
   },
   soul_devour: {
     id: 'soul_devour',

@@ -1334,6 +1334,38 @@ export function playCardInCombat(
     });
   }
 
+  // 怨灵连击：若手牌有其他牌，消耗最左侧 1 张牌并追加 1 次攻击
+  let extraHitsFromExhaust = 0;
+  if (vals.exhaustLeftmostForBonusHit && hand.length > 0) {
+    const count = Math.min(vals.exhaustLeftmostForBonusHit, hand.length);
+    const toExhaust = hand.slice(0, count);
+    hand = hand.slice(count);
+    const exRes = exhaustCardsWithHooks(
+      toExhaust,
+      exhaustPile,
+      enemies,
+      playerBlock,
+      playerStatuses,
+      stage,
+      run.items,
+      exhaustedThisTurn,
+      true,
+      popups,
+      log,
+      hitEnemyUids
+    );
+    playerBlock = exRes.playerBlock;
+    enemies = exRes.enemies;
+    exhaustedThisTurn = exRes.exhaustedThisTurn;
+    extraDrawFromExhaust += exRes.bonusDraws;
+    extraHitsFromExhaust = 1;
+    log.push({
+      id: nextEventId(),
+      text: `👻「${def.name}」消耗最左侧手牌「${toExhaust.map((c) => getCardDef(c.defId).name).join('、')}」，追加 1 次攻击！`,
+      tone: 'system',
+    });
+  }
+
   // 灵骚：消耗手牌中所有其他牌，并按消耗数量造成高额伤害
   let poltergeistExhaustedCount = 0;
   if (vals.exhaustAllOtherHandDmgPerCard !== undefined) {
@@ -1502,7 +1534,7 @@ export function playCardInCombat(
         ? [enemies.findIndex((e) => e.uid === resolvedTargetUid)]
         : [];
 
-  let hits = vals.hits ?? 1;
+  let hits = (vals.hits ?? 1) + extraHitsFromExhaust;
   if (vals.bonusHitIfCardsPlayed && cardsPlayedBefore >= vals.bonusHitIfCardsPlayed) {
     hits += 1;
     log.push({
@@ -1510,6 +1542,17 @@ export function playCardInCombat(
       text: `「${def.name}」触发连击效果：追加 1 次攻击！`,
       tone: 'system',
     });
+  }
+
+  // 暗影爪：攻击前检查目标是否带有诅咒（即便击杀目标也能正常触发抽牌）
+  let bonusDrawFromCursedTarget = 0;
+  if (vals.bonusDrawIfTargetCursed) {
+    const anyCursedTarget = targetIndices.some(
+      (idx) => idx >= 0 && enemies[idx] && enemies[idx].hp > 0 && (enemies[idx].statuses.curse ?? 0) > 0
+    );
+    if (anyCursedTarget) {
+      bonusDrawFromCursedTarget = vals.bonusDrawIfTargetCursed;
+    }
   }
 
   // Hydro Cannon consumes all Water Pressure into ONE massive blast (no multi-hit flat-bonus multiplication!)
@@ -1850,7 +1893,7 @@ export function playCardInCombat(
   sitrusUsed = sitrusCheck.sitrusUsed;
 
   // 7. Card draw, energy gain, Metronome & combo refund
-  let cardsToDraw = vals.draw ?? 0;
+  let cardsToDraw = (vals.draw ?? 0) + bonusDrawFromCursedTarget;
   if (vals.energyGain) {
     energy += vals.energyGain;
   }
@@ -2924,6 +2967,24 @@ export function endPlayerTurn(run: RunState): RunState {
     });
   }
 
+  const nextTurn = combat.turn + 1;
+
+  // 鬼斯线特性：每 5 / 4 / 3 / 3 回合自动获得 1 层「隐形」
+  if ((stage.intangibleEveryNTurns ?? 0) > 0 && nextTurn % stage.intangibleEveryNTurns! === 0) {
+    playerStatuses.intangible = (playerStatuses.intangible ?? 0) + 1;
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: '👻 特性隐形!',
+      color: '#c084fc',
+    });
+    log.push({
+      id: nextEventId(),
+      text: `👻 ${stage.name}【${stage.abilityName}】触发（第 ${nextTurn} 回合）：自动获得 1 层「隐形」！`,
+      tone: 'block',
+    });
+  }
+
   const nextEnergy = Math.max(0, combat.maxEnergy + playerStatuses.nextTurnEnergy);
   playerStatuses.nextTurnEnergy = 0;
 
@@ -2941,7 +3002,7 @@ export function endPlayerTurn(run: RunState): RunState {
     },
     combat: {
       ...combat,
-      turn: combat.turn + 1,
+      turn: nextTurn,
       energy: nextEnergy,
       playerBlock: retainedBlock,
       playerStatuses,

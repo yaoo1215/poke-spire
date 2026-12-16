@@ -107,7 +107,9 @@ export interface CardValues {
   perishSongBaseDmg?: number;
   perishSongPerCurse?: number;
   exhaustLeftmostFromHand?: number;
+  exhaustLeftmostForBonusHit?: number;
   exhaustAllOtherHandDmgPerCard?: number;
+  bonusDrawIfTargetCursed?: number;
   addTokenToHand?: { cardId: string; count: number };
   confuse?: number;
   sealIntent?: boolean;
@@ -205,6 +207,7 @@ export interface PokemonStage {
   exhaustBlock?: number;
   cursedGhostBonus?: number;
   startEnemyCurse?: number;
+  intangibleEveryNTurns?: number;
 }
 
 export interface PlayablePokemonLine {

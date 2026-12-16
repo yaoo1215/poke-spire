@@ -316,6 +316,16 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                 👻 亡魂 {combat.exhaustPile.length}
               </span>
             )}
+            {(stage.intangibleEveryNTurns ?? 0) > 0 &&
+              (combat.playerStatuses.intangible ?? 0) <= 0 && (
+                <span
+                  className="status-chip weak"
+                  title={`每第 ${stage.intangibleEveryNTurns} 回合自动获得 1 层「隐形」（每段攻击伤害降为 1）`}
+                >
+                  👻 隐形充能 {combat.turn % stage.intangibleEveryNTurns!}/
+                  {stage.intangibleEveryNTurns}
+                </span>
+              )}
             {combat.pendingPhantomStrike && (
               <span
                 className="status-chip poison"
