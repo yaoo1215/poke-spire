@@ -8,6 +8,7 @@ interface CardViewProps {
   playable?: boolean;
   canAfford?: boolean;
   selected?: boolean;
+  effectiveCost?: number;
   liveDamage?: number | null;
   priceTag?: number;
   onClick?: () => void;
@@ -17,7 +18,9 @@ const ELEMENT_ICON: Record<PokemonType, string> = {
   normal: '🐾',
   fire: '🔥',
   water: '💧',
+  ice: '❄️',
   grass: '🌿',
+  poison: '☠️',
   dragon: '🐉',
   flying: '🌪️',
 };
@@ -33,15 +36,18 @@ export const CardView: React.FC<CardViewProps> = ({
   playable = true,
   canAfford = true,
   selected = false,
+  effectiveCost,
   liveDamage = null,
   priceTag,
   onClick,
 }) => {
   const def = getCardDef(card.defId);
-  const cost = getCardCost(card);
+  const baseCost = getCardCost(card);
+  const cost = effectiveCost ?? baseCost;
+  const isDiscounted = cost < baseCost;
   const baseDamage = (card.upgraded ? def.upgraded.damage : def.base.damage) ?? null;
 
-  const archetypeBadge = def.archetypeTag ?? (def.pool.startsWith('signature:') ? '专属' : '火系');
+  const archetypeBadge = def.archetypeTag ?? (def.pool.startsWith('signature:') ? '专属' : '共通');
 
   const classes = [
     'game-card',
@@ -55,7 +61,11 @@ export const CardView: React.FC<CardViewProps> = ({
 
   return (
     <button type="button" className={classes} onClick={onClick} disabled={!playable && !onClick}>
-      <div className={`card-cost ${!canAfford ? 'cant-afford' : ''}`}>{cost}</div>
+      <div
+        className={`card-cost ${!canAfford ? 'cant-afford' : ''} ${isDiscounted ? 'discounted' : ''}`}
+      >
+        {cost}
+      </div>
 
       <div className="card-header">
         <span className={`card-name ${card.upgraded ? 'upgraded' : ''}`}>
@@ -77,10 +87,13 @@ export const CardView: React.FC<CardViewProps> = ({
 
       <div className="card-desc">{def.description(card.upgraded)}</div>
 
-      {liveDamage !== null && baseDamage !== null && liveDamage !== baseDamage && (
+      {liveDamage !== null && (baseDamage === null || liveDamage !== baseDamage) && (
         <div
           className="card-live-dmg"
-          style={{ color: liveDamage > baseDamage ? '#4ade80' : '#fca5a5' }}
+          style={{
+            color:
+              baseDamage === null || liveDamage >= baseDamage ? '#4ade80' : '#fca5a5',
+          }}
         >
           当前实伤：{liveDamage}
         </div>

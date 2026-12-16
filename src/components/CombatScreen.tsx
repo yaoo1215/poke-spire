@@ -54,7 +54,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
 
   const handleCardClick = (card: CardInstance) => {
     if (combat.phase !== 'player_turn') return;
-    if (combat.energy < getCardCost(card)) return;
+    if (combat.energy < getCardCost(card, combat)) return;
 
     const def = getCardDef(card.defId);
 
@@ -80,6 +80,25 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
   };
 
   const renderIntent = (enemy: EnemyInstance) => {
+    if (enemy.statuses.frozen > 0) {
+      return (
+        <div className="intent-pill defend" title="冰冻状态：下回合跳过行动，受击不解冻">
+          <span>❄️ 已冰冻 · 无法行动</span>
+        </div>
+      );
+    }
+    if (enemy.statuses.sleep > 0) {
+      return (
+        <div
+          className="intent-pill"
+          style={{ borderColor: 'rgba(167, 139, 250, 0.7)', color: '#ddd6fe' }}
+          title="睡眠状态：不受到伤害则持续跳过行动，受任何伤害立刻惊醒"
+        >
+          <span>💤 熟睡 ({enemy.statuses.sleep}回合)</span>
+        </div>
+      );
+    }
+
     const move = enemy.currentMove;
     const isAttack = Boolean(move.damage);
     const dmg = computeEnemyIntentDamage(enemy, combat.playerStatuses, move, run.ascension);
@@ -226,6 +245,25 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
 
           <div className="status-row">
             {isBlazeActive(run) && <span className="status-chip burn">🔥 猛火</span>}
+            {stage.blockRetainCap > 0 && (
+              <span className="status-chip frost">
+                🛡️ 留盾{stage.blockRetainCap >= 999 ? '全额' : stage.blockRetainCap}
+              </span>
+            )}
+            {combat.playerStatuses.waterPressure > 0 && (
+              <span className="status-chip frost">💧 水压 {combat.playerStatuses.waterPressure}</span>
+            )}
+            {combat.playerStatuses.solarCharge > 0 && (
+              <span className="status-chip sunny">☀️ 蓄力 {combat.playerStatuses.solarCharge}</span>
+            )}
+            {combat.playerStatuses.nextTurnEnergy > 0 && (
+              <span className="status-chip sunny">
+                ⚡ 下回合+{combat.playerStatuses.nextTurnEnergy}费
+              </span>
+            )}
+            {combat.playerStatuses.tempThorns > 0 && (
+              <span className="status-chip frost">🪞 镜反 {combat.playerStatuses.tempThorns}</span>
+            )}
             {combat.playerStatuses.strength !== 0 && (
               <span className="status-chip strength">力量 +{combat.playerStatuses.strength}</span>
             )}
@@ -236,7 +274,22 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
             )}
             {combat.playerStatuses.tailwindDraw > 0 && (
               <span className="status-chip sunny">
-                🌪️ 顺风 +{combat.playerStatuses.tailwindDraw}抽
+                🌪️ 抽牌 +{combat.playerStatuses.tailwindDraw}
+              </span>
+            )}
+            {combat.playerStatuses.waterPressurePerTurn > 0 && (
+              <span className="status-chip frost">
+                🌊 潮旋 +{combat.playerStatuses.waterPressurePerTurn}
+              </span>
+            )}
+            {combat.playerStatuses.venomMist > 0 && (
+              <span className="status-chip poison">
+                ☠️ 毒雾 +{combat.playerStatuses.venomMist}
+              </span>
+            )}
+            {combat.playerStatuses.ingrain > 0 && (
+              <span className="status-chip grass">
+                🌿 扎根 +{combat.playerStatuses.ingrain}
               </span>
             )}
             {combat.playerStatuses.weak > 0 && (
@@ -309,6 +362,27 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                     <span className="status-chip burn" title="敌人回合结束扣血并减1层">
                       🔥 灼烧 {enemy.statuses.burn}
                     </span>
+                  )}
+                  {enemy.statuses.poison > 0 && (
+                    <span className="status-chip poison" title="无视格挡扣血，每回合结束+1层">
+                      ☠️ 剧毒 {enemy.statuses.poison}
+                    </span>
+                  )}
+                  {enemy.statuses.leechSeed > 0 && (
+                    <span className="status-chip grass" title="每回合吸敌血回复给自己">
+                      🌱 寄生 {enemy.statuses.leechSeed}
+                    </span>
+                  )}
+                  {enemy.statuses.frost > 0 && (
+                    <span className="status-chip frost" title="叠满5层触发冰冻1回合">
+                      ❄️ 寒霜 {enemy.statuses.frost}/5
+                    </span>
+                  )}
+                  {enemy.statuses.frozen > 0 && (
+                    <span className="status-chip frost">🧊 冰冻</span>
+                  )}
+                  {enemy.statuses.sleep > 0 && (
+                    <span className="status-chip sleep">💤 睡眠 {enemy.statuses.sleep}</span>
                   )}
                   {enemy.statuses.strength > 0 && (
                     <span className="status-chip strength">力量 +{enemy.statuses.strength}</span>
@@ -390,7 +464,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
 
         <div className="hand-cards">
           {combat.hand.map((card) => {
-            const cost = getCardCost(card);
+            const cost = getCardCost(card, combat);
             const canAfford = combat.energy >= cost && combat.phase === 'player_turn';
             const def = getCardDef(card.defId);
             const liveDamage =
@@ -404,6 +478,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                 card={card}
                 playable={combat.phase === 'player_turn'}
                 canAfford={canAfford}
+                effectiveCost={cost}
                 selected={selectedUid === card.uid}
                 liveDamage={liveDamage}
                 onClick={() => handleCardClick(card)}

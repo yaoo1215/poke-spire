@@ -92,7 +92,7 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
   // Elites AND Bosses always drop a Held Item!
   let itemReward = undefined;
   if (combat.isBossFight || combat.isEliteFight) {
-    const available = getAvailableItems(run.items);
+    const available = getAvailableItems(run.items, line.primaryType);
     if (available.length > 0) {
       itemReward = pickRandomDistinct(available, 1)[0];
     }
@@ -161,7 +161,8 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
 }
 
 export function generateTreasure(run: RunState): TreasureState {
-  const available = getAvailableItems(run.items);
+  const line = getPokemonLine(run.pokemonLineId);
+  const available = getAvailableItems(run.items, line.primaryType);
   const itemChoices = pickRandomDistinct(available, 2);
   return {
     gold: randomInt(32, 48),
@@ -183,7 +184,7 @@ export function generateShop(run: RunState): ShopState {
     rare: 105,
   };
 
-  const availableItems = getAvailableItems(run.items);
+  const availableItems = getAvailableItems(run.items, line.primaryType);
   const pickedItems = pickRandomDistinct(availableItems, 2);
 
   return {
@@ -317,8 +318,8 @@ export function resolveEventChoice(
   const line = getPokemonLine(run.pokemonLineId);
   const poolCards = getCardsByPools([...line.sharedCardPools, line.signatureCardPool], true);
   const rareCards = poolCards.filter((c) => c.rarity === 'rare');
-  const fireCards = poolCards.filter((c) => c.element === 'fire');
-  const availItems = getAvailableItems(run.items);
+  const sharedTypeCards = poolCards.filter((c) => line.sharedCardPools.includes(c.pool));
+  const availItems = getAvailableItems(run.items, line.primaryType);
 
   const finish = (next: RunState, text: string): RunState => ({
     ...next,
@@ -451,7 +452,7 @@ export function resolveEventChoice(
     case 'injured_growlithe:share_vitality': {
       const nextHp = Math.max(1, run.hp - 10);
       const newMax = run.maxHp + 8;
-      const [cardDef] = pickRandomDistinct(fireCards, 1);
+      const [cardDef] = pickRandomDistinct(sharedTypeCards.length > 0 ? sharedTypeCards : poolCards, 1);
       return finish(
         {
           ...run,

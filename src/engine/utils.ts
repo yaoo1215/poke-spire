@@ -33,5 +33,17 @@ export function createEmptyStatuses(): StatusEffects {
     sunnyBurn: 0,
     tailwindDraw: 0,
     thorns: 0,
+    waterPressure: 0,
+    waterPressurePerTurn: 0,
+    tempThorns: 0,
+    frost: 0,
+    frozen: 0,
+    poison: 0,
+    venomMist: 0,
+    leechSeed: 0,
+    ingrain: 0,
+    sleep: 0,
+    solarCharge: 0,
+    nextTurnEnergy: 0,
   };
 }

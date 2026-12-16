@@ -17,7 +17,7 @@ import {
 import { getAscensionInfo, MAX_ASCENSION } from '../data/ascension';
 import { getEventDef } from '../data/events';
 import { getHeldItem } from '../data/items';
-import { getPokemonStage } from '../data/pokemon';
+import { getPokemonLine, getPokemonStage, STARTER_ORDER } from '../data/pokemon';
 import { createCardInstance } from '../engine/runEngine';
 import { CardInstance, MetaProgress, RunState } from '../types/game';
 import { CardView } from './CardView';
@@ -26,20 +26,24 @@ import { PokemonSprite } from './PokemonSprite';
 
 /* ==================== Redesigned Minimal Indie Title Screen ==================== */
 interface TitleScreenProps {
+  selectedStarter: string;
   selectedAscension: number;
   meta: MetaProgress;
   hasSavedRun: boolean;
   savedRunSummary?: string;
+  onChangeStarter: (lineId: string) => void;
   onChangeAscension: (level: number) => void;
   onStart: () => void;
   onResume: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
+  selectedStarter,
   selectedAscension,
   meta,
   hasSavedRun,
   savedRunSummary,
+  onChangeStarter,
   onChangeAscension,
   onStart,
   onResume,
@@ -47,9 +51,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const ascInfo = getAscensionInfo(selectedAscension);
   const canIncrease = selectedAscension < MAX_ASCENSION;
   const isLocked = selectedAscension > meta.maxUnlockedAscension;
+  const activeLine = getPokemonLine(selectedStarter);
+  const heroStage = activeLine.stages[meta.redDefeated ? 3 : 2];
 
   return (
-    <main className="title-screen title-atmospheric">
+    <main className={`title-screen title-atmospheric theme-${activeLine.primaryType}`}>
       <div className="ember-field" aria-hidden="true">
         <span className="ember-dot e1" />
         <span className="ember-dot e2" />
@@ -61,26 +67,21 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
       <div className="title-hero-shell">
         <div className="title-stage-pedestal">
-          <div className="pedestal-glow" />
-          <div className="hero-trio">
-            <div className="hero-side left">
-              <PokemonSprite dexId={4} name="小火龙" size={88} />
-            </div>
-            <div className="hero-center">
-              <PokemonSprite
-                dexId={meta.redDefeated ? 10034 : 6}
-                name={meta.redDefeated ? 'Mega 喷火龙 X' : '喷火龙'}
-                size={156}
-              />
-            </div>
-            <div className="hero-side right">
-              <PokemonSprite dexId={5} name="火恐龙" size={96} />
-            </div>
+          <div
+            className="pedestal-glow"
+            style={{
+              background: `radial-gradient(circle, ${activeLine.accentColor}66 0%, transparent 72%)`,
+            }}
+          />
+          <div className="hero-center">
+            <PokemonSprite dexId={heroStage.dexId} name={heroStage.name} size={138} />
           </div>
         </div>
 
         <div className="title-emblem">
-          <div className="title-kicker">KANTO LEAGUE DECKBUILDER</div>
+          <div className="title-kicker" style={{ color: activeLine.accentColor }}>
+            KANTO LEAGUE DECKBUILDER
+          </div>
           <h1 className="title-heading-clean">宝可梦尖塔</h1>
           <div className="title-meta-row">
             {meta.redDefeated && (
@@ -94,6 +95,28 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </span>
             )}
           </div>
+        </div>
+
+        {/* 3-Starter Selection */}
+        <div className="starter-picker" role="radiogroup" aria-label="选择初始宝可梦">
+          {STARTER_ORDER.map((id) => {
+            const line = getPokemonLine(id);
+            const st0 = line.stages[0];
+            const active = selectedStarter === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                className={`starter-card starter-${line.primaryType} ${active ? 'active' : ''}`}
+                onClick={() => onChangeStarter(id)}
+                aria-pressed={active}
+              >
+                <PokemonSprite dexId={st0.dexId} name={st0.name} size={62} />
+                <div className="starter-name">{st0.name}</div>
+                <div className="starter-tag">{line.tagline}</div>
+              </button>
+            );
+          })}
         </div>
 
         {/* Clean Ascension Selector */}
@@ -136,7 +159,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <button
               type="button"
               className="btn btn-gold"
-              style={{ padding: '13px 26px', fontSize: 16 }}
+              style={{ padding: '12px 24px', fontSize: 15 }}
               onClick={onResume}
             >
               继续冒险 {savedRunSummary ? `(${savedRunSummary})` : ''}
@@ -145,12 +168,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <button
             type="button"
             className="btn btn-primary"
-            style={{ padding: '13px 36px', fontSize: 16 }}
+            style={{ padding: '12px 34px', fontSize: 15 }}
             disabled={isLocked}
             onClick={onStart}
           >
-            {isLocked ? '难度未解锁' : hasSavedRun ? '新的挑战' : '开始挑战'}{' '}
-            {!isLocked && <ArrowRight size={18} />}
+            {isLocked
+              ? '难度未解锁'
+              : `选择${activeLine.stages[0].name}出发`}{' '}
+            {!isLocked && <ArrowRight size={17} />}
           </button>
         </div>
       </div>

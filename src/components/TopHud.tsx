@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Coins, Flame, Heart, Layers, RotateCcw, ShieldAlert } from 'lucide-react';
+import { Coins, Droplets, Flame, Heart, Layers, Leaf, RotateCcw, ShieldAlert } from 'lucide-react';
 import { getAscensionInfo } from '../data/ascension';
 import { getHeldItem } from '../data/items';
-import { getLocalSpriteUrl, getPokemonStage } from '../data/pokemon';
+import { getLocalSpriteUrl, getPokemonLine, getPokemonStage } from '../data/pokemon';
 import { isBlazeActive } from '../engine/combatEngine';
 import { RunState } from '../types/game';
 
@@ -13,10 +13,21 @@ interface TopHudProps {
 }
 
 export const TopHud: React.FC<TopHudProps> = ({ run, onOpenDeck, onRestart }) => {
+  const line = getPokemonLine(run.pokemonLineId);
   const stage = getPokemonStage(run.pokemonLineId, run.stageIndex);
   const blazeOn = isBlazeActive(run);
   const ascInfo = getAscensionInfo(run.ascension);
   const [inspectInfo, setInspectInfo] = useState<{ title: string; body: string } | null>(null);
+  const abilityIcon =
+    line.primaryType === 'water' ? (
+      <Droplets size={13} color="#38bdf8" />
+    ) : line.primaryType === 'grass' ? (
+      <Leaf size={13} color="#4ade80" />
+    ) : (
+      <Flame size={13} color="#fb923c" />
+    );
+  const abilityEmoji =
+    line.primaryType === 'water' ? '💧' : line.primaryType === 'grass' ? '🌿' : '🔥';
 
   return (
     <>
@@ -47,12 +58,12 @@ export const TopHud: React.FC<TopHudProps> = ({ run, onOpenDeck, onRestart }) =>
             title={`${stage.abilityName}：${stage.abilityDesc}`}
             onClick={() =>
               setInspectInfo({
-                title: `🔥 特性：${stage.abilityName}`,
+                title: `${abilityEmoji} 特性：${stage.abilityName}`,
                 body: stage.abilityDesc,
               })
             }
           >
-            <Flame size={13} />
+            {abilityIcon}
             <span>
               {stage.abilityName}
               {blazeOn ? '!' : ''}

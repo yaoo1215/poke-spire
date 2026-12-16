@@ -1,4 +1,12 @@
-export type PokemonType = 'normal' | 'fire' | 'water' | 'grass' | 'dragon' | 'flying';
+export type PokemonType =
+  | 'normal'
+  | 'fire'
+  | 'water'
+  | 'ice'
+  | 'grass'
+  | 'poison'
+  | 'dragon'
+  | 'flying';
 
 export type CardType = 'attack' | 'skill' | 'power';
 
@@ -7,6 +15,18 @@ export type CardRarity = 'starter' | 'common' | 'uncommon' | 'rare';
 export type CardTarget = 'enemy' | 'all_enemies' | 'self';
 
 export type CardPoolId = 'starter' | `type:${PokemonType}` | `signature:${string}`;
+
+export type ArchetypeTag =
+  | '基础'
+  | '灼烧'
+  | '猛火'
+  | '疾翼'
+  | '铁壁'
+  | '水压'
+  | '冰控'
+  | '剧毒'
+  | '寄生'
+  | '催眠';
 
 export interface CardValues {
   damage?: number;
@@ -27,8 +47,31 @@ export interface CardValues {
   sunnyBurnPerTurn?: number;
   extraDrawPerTurn?: number;
   comboFireRefund?: boolean;
-  damagePerCardPlayed?: number; // +X damage per card already played this turn
-  bonusHitIfCardsPlayed?: number; // extra hit if >= N cards already played this turn
+  damagePerCardPlayed?: number;
+  bonusHitIfCardsPlayed?: number;
+  // Water / Ice mechanics
+  doubleBlock?: boolean;
+  damageEqualToBlock?: boolean;
+  waterPressure?: number;
+  damagePerWaterPressure?: number;
+  consumeWaterPressureHits?: number;
+  consumeWaterPressureDmgPerHit?: number;
+  waterPressurePerTurn?: number;
+  frost?: number;
+  dispelEnemyBuffs?: boolean;
+  tempThorns?: number;
+  // Grass / Poison / Sleep mechanics
+  poison?: number;
+  doubleDmgIfPoisoned?: boolean;
+  bonusPoisonIfPoisoned?: number;
+  venomMistPerTurn?: number;
+  leechSeed?: number;
+  lifestealRatio?: number;
+  ingrainRegen?: number;
+  sleepTurns?: number;
+  solarCharge?: number;
+  nextTurnEnergy?: number;
+  solarBeamBonusDmg?: number;
 }
 
 export interface CardDefinition {
@@ -38,7 +81,7 @@ export interface CardDefinition {
   element: PokemonType;
   cardType: CardType;
   rarity: CardRarity;
-  archetypeTag?: '灼烧' | '猛火' | '疾翼' | '基础';
+  archetypeTag?: ArchetypeTag;
   cost: number;
   upgradedCost?: number;
   target: CardTarget;
@@ -62,6 +105,20 @@ export interface StatusEffects {
   sunnyBurn: number;
   tailwindDraw: number;
   thorns: number;
+  // Water / Ice
+  waterPressure: number;
+  waterPressurePerTurn: number;
+  tempThorns: number;
+  frost: number; // Enemy: reaches 5 -> Frozen (skip 1 turn)
+  frozen: number; // Enemy: skips turn, does NOT wake on damage
+  // Grass / Poison / Sleep
+  poison: number; // Enemy: true damage ignoring block, +1 stack every enemy turn!
+  venomMist: number; // Player power: apply X poison to all enemies per skill played
+  leechSeed: number; // Enemy: drains X HP to player each enemy turn
+  ingrain: number; // Player power: heal X + block X end of turn
+  sleep: number; // Enemy: up to 3 turns, wakes immediately on ANY damage!
+  solarCharge: number; // Player: discounts Solar Beam & boosts damage
+  nextTurnEnergy: number; // Player: extra energy next turn
 }
 
 export interface PokemonStage {
@@ -77,11 +134,20 @@ export interface PokemonStage {
   blazeThreshold: number;
   blazeBonus: number;
   startStrength: number;
+  // Water line ability
+  blockRetainCap: number;
+  shieldedWaterBonus: number;
+  // Grass line ability
+  postBattleHeal: number;
+  overhealToBlock: boolean;
+  healSplashDamage: number;
 }
 
 export interface PlayablePokemonLine {
   id: string;
   primaryType: PokemonType;
+  tagline: string;
+  accentColor: string;
   sharedCardPools: CardPoolId[];
   signatureCardPool: CardPoolId;
   starterDeckDefIds: string[];
@@ -127,7 +193,7 @@ export interface TrainerEncounter {
   id: string;
   trainerName: string;
   trainerTitle: string;
-  roster: string[]; // 3 Pokémon fought sequentially (relay battle)
+  roster: string[];
   goldReward: number;
   isChampion?: boolean;
   isSecretRed?: boolean;
@@ -154,6 +220,7 @@ export interface HeldItemDefinition {
   price: number;
   icon: string;
   description: string;
+  onlyForType?: PokemonType;
 }
 
 export type MapNodeType =
@@ -172,9 +239,9 @@ export type MapNodeType =
 
 export interface MapNode {
   id: string;
-  act: number; // 1 to 4
-  floor: number; // relative floor inside current act
-  col: number; // 0 to 2
+  act: number;
+  floor: number;
+  col: number;
   type: MapNodeType;
   label: string;
   nextIds: string[];
@@ -217,7 +284,6 @@ export interface CombatState {
   isBossFight: boolean;
   isEliteFight: boolean;
   nodeType: MapNodeType;
-  // Trainer 3-Pokémon relay battle fields
   trainerId?: string;
   trainerName?: string;
   trainerTitle?: string;
@@ -280,7 +346,7 @@ export interface ShopState {
 }
 
 export interface MetaProgress {
-  maxUnlockedAscension: number; // 0..5
+  maxUnlockedAscension: number;
   clearedAscensions: number[];
   redDefeated: boolean;
   totalRuns: number;
@@ -303,17 +369,17 @@ export type GameScreen =
 
 export interface RunState {
   screen: GameScreen;
-  ascension: number; // 0..5
-  act: number; // 1..4
+  ascension: number;
+  act: number;
   pokemonLineId: string;
-  stageIndex: number; // 0..3 (Charmander -> Charmeleon -> Charizard -> Mega Charizard X)
+  stageIndex: number;
   hp: number;
   maxHp: number;
   gold: number;
   deck: CardInstance[];
   items: string[];
   map: MapNode[];
-  currentFloor: number; // floor inside current act (0 before starting)
+  currentFloor: number;
   totalFloorsCleared: number;
   currentNodeId: string | null;
   combat: CombatState | null;

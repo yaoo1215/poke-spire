@@ -15,6 +15,7 @@ import {
 } from './components/MetaScreens';
 import { TopHud } from './components/TopHud';
 import { getAscensionInfo, MAX_ASCENSION } from './data/ascension';
+import { getPokemonStage } from './data/pokemon';
 import { endPlayerTurn, playCardInCombat } from './engine/combatEngine';
 import {
   applyEvolution,
@@ -29,7 +30,7 @@ import {
 } from './engine/runEngine';
 import { MetaProgress, RunState } from './types/game';
 
-const SAVE_KEY = 'poke-spire-run-v2';
+const SAVE_KEY = 'poke-spire-run-v3';
 const META_KEY = 'poke-spire-meta-v1';
 
 const DEFAULT_META: MetaProgress = {
@@ -84,6 +85,7 @@ function loadSavedRun(): RunState | null {
 
 export const App: React.FC = () => {
   const [meta, setMeta] = useState<MetaProgress>(() => loadMeta());
+  const [selectedStarter, setSelectedStarter] = useState<string>('charmander');
   const [selectedAscension, setSelectedAscension] = useState<number>(
     () => loadMeta().maxUnlockedAscension
   );
@@ -135,21 +137,24 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  const startRunAtLevel = useCallback((level: number) => {
-    setDeckModalOpen(false);
-    setUnlockedNextAsc(null);
-    setSelectedAscension(level);
-    setMeta((prev) => {
-      const next = { ...prev, totalRuns: prev.totalRuns + 1 };
-      saveMeta(next);
-      return next;
-    });
-    setRun(createNewRun('charmander', level));
-  }, []);
+  const startRunAtLevel = useCallback(
+    (level: number, starterId = selectedStarter) => {
+      setDeckModalOpen(false);
+      setUnlockedNextAsc(null);
+      setSelectedAscension(level);
+      setMeta((prev) => {
+        const next = { ...prev, totalRuns: prev.totalRuns + 1 };
+        saveMeta(next);
+        return next;
+      });
+      setRun(createNewRun(starterId, level));
+    },
+    [selectedStarter]
+  );
 
   const handleStartNewRun = useCallback(() => {
-    startRunAtLevel(selectedAscension);
-  }, [selectedAscension, startRunAtLevel]);
+    startRunAtLevel(selectedAscension, selectedStarter);
+  }, [selectedAscension, selectedStarter, startRunAtLevel]);
 
   const handleResumeRun = useCallback(() => {
     if (!savedRun) return;
@@ -465,12 +470,16 @@ export const App: React.FC = () => {
 
       {run.screen === 'title' && (
         <TitleScreen
+          selectedStarter={selectedStarter}
           selectedAscension={selectedAscension}
           meta={meta}
           hasSavedRun={Boolean(savedRun)}
           savedRunSummary={
-            savedRun ? `Act ${savedRun.act} · F${savedRun.currentFloor} · Lv.${savedRun.ascension}` : undefined
+            savedRun
+              ? `${getPokemonStage(savedRun.pokemonLineId, savedRun.stageIndex).name} · Act ${savedRun.act}`
+              : undefined
           }
+          onChangeStarter={setSelectedStarter}
           onChangeAscension={setSelectedAscension}
           onStart={handleStartNewRun}
           onResume={handleResumeRun}
@@ -548,14 +557,14 @@ export const App: React.FC = () => {
           won={run.screen === 'victory'}
           unlockedNextAscension={unlockedNextAsc}
           onBackToTitle={handleBackToTitle}
-          onStartNextAscension={startRunAtLevel}
+          onStartNextAscension={(lvl) => startRunAtLevel(lvl, run.pokemonLineId)}
         />
       )}
 
       {deckModalOpen && (
         <DeckModal
           title="当前牌组"
-          subtitle="包含初始基础牌、火系共通牌与小火龙专属技"
+          subtitle="包含初始基础牌、同属性共通牌与进化线专属技"
           cards={run.deck}
           onClose={() => setDeckModalOpen(false)}
         />

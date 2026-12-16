@@ -42,7 +42,7 @@ export const PokemonSprite: React.FC<PokemonSpriteProps> = ({
         ? getLocalSpritePngFallback(dexId)
         : getRemoteSpriteFallback(dexId);
 
-  const isPixelGif = stage === 'local_gif' && dexId !== 10034;
+  const isPixelGif = stage === 'local_gif' && dexId < 10000;
 
   return (
     <img

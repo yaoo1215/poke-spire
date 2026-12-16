@@ -1,13 +1,7 @@
-import { HeldItemDefinition } from '../types/game';
+import { HeldItemDefinition, PokemonType } from '../types/game';
 
 export const HELD_ITEMS: Record<string, HeldItemDefinition> = {
-  charcoal: {
-    id: 'charcoal',
-    name: '木炭',
-    price: 110,
-    icon: '🔥',
-    description: '所有火系攻击牌伤害 +2。',
-  },
+  // ===== 通用携带道具 =====
   leftovers: {
     id: 'leftovers',
     name: '吃剩的东西',
@@ -71,19 +65,12 @@ export const HELD_ITEMS: Record<string, HeldItemDefinition> = {
     icon: '⚡',
     description: '每场战斗的第 1 回合额外抽 2 张牌。',
   },
-  wide_lens: {
-    id: 'wide_lens',
-    name: '广角镜',
-    price: 120,
-    icon: '🔍',
-    description: '每次通过卡牌施加「灼烧」时，额外多施加 2 层。',
-  },
   metronome: {
     id: 'metronome',
     name: '节拍器',
     price: 140,
     icon: '🎵',
-    description: '每回合第 4 张打出的牌，回复 1 点能量并抽 1 张牌（连击流神器）。',
+    description: '每回合第 4 张打出的牌，回复 1 点能量并抽 1 张牌。',
   },
   sitrus_berry: {
     id: 'sitrus_berry',
@@ -91,13 +78,6 @@ export const HELD_ITEMS: Record<string, HeldItemDefinition> = {
     price: 115,
     icon: '🍋',
     description: '每场战斗首次生命值降至 50% 以下时，立刻回复 12 点生命值。',
-  },
-  dragon_fang: {
-    id: 'dragon_fang',
-    name: '龙之牙',
-    price: 125,
-    icon: '🦷',
-    description: '战斗开始获得 6 点格挡；所有龙系与飞行系攻击牌伤害 +3。',
   },
   expert_belt: {
     id: 'expert_belt',
@@ -113,6 +93,68 @@ export const HELD_ITEMS: Record<string, HeldItemDefinition> = {
     icon: '🌿',
     description: '完全免疫敌人施加的「虚弱」效果。',
   },
+
+  // ===== 火系专属道具 =====
+  charcoal: {
+    id: 'charcoal',
+    name: '木炭',
+    price: 110,
+    icon: '🔥',
+    description: '所有火系攻击牌伤害 +2。',
+    onlyForType: 'fire',
+  },
+  wide_lens: {
+    id: 'wide_lens',
+    name: '广角镜',
+    price: 120,
+    icon: '🔍',
+    description: '每次通过卡牌施加「灼烧」时，额外多施加 2 层。',
+    onlyForType: 'fire',
+  },
+  dragon_fang: {
+    id: 'dragon_fang',
+    name: '龙之牙',
+    price: 125,
+    icon: '🦷',
+    description: '战斗开始获得 6 点格挡；所有龙系与飞行系攻击牌伤害 +3。',
+    onlyForType: 'fire',
+  },
+
+  // ===== 水系专属道具 =====
+  mystic_water: {
+    id: 'mystic_water',
+    name: '神秘水滴',
+    price: 115,
+    icon: '💧',
+    description: '所有水/冰系攻击伤害 +2；每场战斗开始获得 2 层「水压」。',
+    onlyForType: 'water',
+  },
+  never_melt_ice: {
+    id: 'never_melt_ice',
+    name: '不融冰',
+    price: 120,
+    icon: '❄️',
+    description: '每次施加「寒霜」时，额外多施加 1 层寒霜（更快冻结敌人！）。',
+    onlyForType: 'water',
+  },
+
+  // ===== 草/毒系专属道具 =====
+  miracle_seed: {
+    id: 'miracle_seed',
+    name: '奇迹种子',
+    price: 115,
+    icon: '🌱',
+    description: '每场战斗开始对所有敌人施加 2 层「寄生种子」，且卡牌回复量 +2。',
+    onlyForType: 'grass',
+  },
+  black_sludge: {
+    id: 'black_sludge',
+    name: '黑色污泥',
+    price: 120,
+    icon: '☠️',
+    description: '每次施加「剧毒」时，额外多施加 1 层剧毒。',
+    onlyForType: 'grass',
+  },
 };
 
 export function getHeldItem(id: string): HeldItemDefinition {
@@ -123,6 +165,13 @@ export function getHeldItem(id: string): HeldItemDefinition {
   return item;
 }
 
-export function getAvailableItems(ownedIds: string[]): HeldItemDefinition[] {
-  return Object.values(HELD_ITEMS).filter((item) => !ownedIds.includes(item.id));
+export function getAvailableItems(
+  ownedIds: string[],
+  primaryType?: PokemonType
+): HeldItemDefinition[] {
+  return Object.values(HELD_ITEMS).filter(
+    (item) =>
+      !ownedIds.includes(item.id) &&
+      (!item.onlyForType || !primaryType || item.onlyForType === primaryType)
+  );
 }
