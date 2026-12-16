@@ -219,13 +219,8 @@ export const App: React.FC = () => {
         nextGold += prev.reward.gold;
       }
 
-      let nextItems = prev.items;
-      if (prev.reward.itemReward && !prev.reward.itemClaimed) {
-        const id = prev.reward.itemReward.id;
-        if (!nextItems.includes(id)) {
-          nextItems = [...nextItems, id];
-        }
-      }
+      // 道具允许玩家自由跳过（不再强制塞进背包！）
+      const nextItems = prev.items;
 
       const nodeType = prev.combat?.nodeType;
 
@@ -416,6 +411,7 @@ export const App: React.FC = () => {
       return {
         ...prev,
         gold: prev.gold - prev.shop.removePrice,
+        cardsRemovedCount: (prev.cardsRemovedCount ?? 0) + 1,
         deck: prev.deck.filter((c) => c.uid !== cardUid),
         shop: { ...prev.shop, removedCard: true },
       };

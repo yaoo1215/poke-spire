@@ -75,17 +75,9 @@ function getTrainerIdForNode(nodeType: MapNodeType): string | null {
   }
 }
 
-export function getCardCost(card: CardInstance, combat?: CombatState | null): number {
+export function getCardCost(card: CardInstance, _combat?: CombatState | null): number {
   const def = getCardDef(card.defId);
-  const baseCost =
-    card.upgraded && def.upgradedCost !== undefined ? def.upgradedCost : def.cost;
-  const vals = getCardValues(card);
-
-  // 日光束持有「蓄力」时降为 1 费！
-  if (vals.solarBeamBonusDmg && combat && combat.playerStatuses.solarCharge > 0) {
-    return Math.max(1, baseCost - 2);
-  }
-  return baseCost;
+  return card.upgraded && def.upgradedCost !== undefined ? def.upgradedCost : def.cost;
 }
 
 export function getCardValues(card: CardInstance) {
@@ -128,10 +120,6 @@ export function computeCardDamage(
     dmg += vals.consumeWaterPressureDmgPerStack * combat.playerStatuses.waterPressure;
   }
 
-  if (vals.solarBeamBonusDmg && combat.playerStatuses.solarCharge > 0) {
-    dmg += vals.solarBeamBonusDmg;
-  }
-
   if (def.element === 'fire') {
     dmg += stage.fireBonusFlat;
     if (isBlazeActive(run)) {
@@ -140,6 +128,10 @@ export function computeCardDamage(
     if (run.items.includes('charcoal')) {
       dmg += 2;
     }
+  }
+
+  if (def.element === 'grass' && run.items.includes('miracle_seed')) {
+    dmg += 3;
   }
 
   if (def.element === 'water' || def.element === 'ice') {
@@ -281,14 +273,6 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     }
   }
 
-  // 奇迹种子：开局对场上敌人施加 2 层寄生种子
-  if (run.items.includes('miracle_seed')) {
-    enemies = enemies.map((e) => ({
-      ...e,
-      statuses: { ...e.statuses, leechSeed: e.statuses.leechSeed + 2 },
-    }));
-  }
-
   const initialDrawCount = run.items.includes('quick_claw') ? 7 : 5;
   const shuffledDeck = shuffle(run.deck.map((c) => ({ ...c })));
   const drawn = drawCards(shuffledDeck, [], [], initialDrawCount);
@@ -336,6 +320,7 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     lastAnimKey: 1,
     playerAnim: 'idle',
     hitEnemyUids: [],
+    pendingSolarBeam: null,
   };
 }
 
@@ -476,8 +461,8 @@ function applyPlayerHeal(
     });
   }
 
-  // 妙蛙草/妙蛙花/Mega 妙蛙花：回复时弹射荆棘伤害（优先打清醒敌人，不误醒睡眠怪）
-  if (stage.healSplashDamage > 0) {
+  // 妙蛙草/妙蛙花/Mega 妙蛙花：仅实际恢复了生命时弹射荆棘伤害（优先打清醒敌人）
+  if (stage.healSplashDamage > 0 && actualHeal > 0) {
     const awakeIdx = nextEnemies.findIndex((e) => e.hp > 0 && e.statuses.sleep === 0);
     const targetIdx = awakeIdx !== -1 ? awakeIdx : -1;
     if (targetIdx !== -1) {
@@ -553,13 +538,7 @@ function maybeAdvanceTrainerRelay(
   }
 
   const [nextId, ...remainingQueue] = relayQueue;
-  let nextEnemy = createEnemyInstance(nextId, ascension, { isBoss: true });
-  if (items.includes('miracle_seed')) {
-    nextEnemy = {
-      ...nextEnemy,
-      statuses: { ...nextEnemy.statuses, leechSeed: nextEnemy.statuses.leechSeed + 2 },
-    };
-  }
+  const nextEnemy = createEnemyInstance(nextId, ascension, { isBoss: true });
   const banner = `${trainerName} 派出了第 ${nextDefeated + 1}/${relayTotal} 只宝可梦：${nextEnemy.name}！`;
   log.push({
     id: nextEventId(),
@@ -654,8 +633,8 @@ export function playCardInCombat(
   const cardsPlayedBefore = combat.cardsPlayedThisTurn;
   const nextCardsPlayed = cardsPlayedBefore + 1;
 
-  // Snapshot Solar Charge before consuming (for Solar Beam damage bonus!)
-  const usedSolarCharge = Boolean(vals.solarBeamBonusDmg && playerStatuses.solarCharge > 0);
+  let pendingSolarBeam = combat.pendingSolarBeam;
+  const anyEnemySleeping = enemies.some((e) => e.hp > 0 && e.statuses.sleep > 0);
 
   // 1. Self HP loss (Flare Blitz / Belly Drum)
   if (vals.selfDamage && nextHp > 1) {
@@ -669,12 +648,12 @@ export function playCardInCombat(
     });
   }
 
-  // 2. Direct Heal (Roost / Vine Whip / Synthesis / Seed Bomb)
+  // 2. Direct Heal (Roost / Synthesis)
   if (vals.heal) {
     const bonusHeal =
       (def.element === 'grass' || def.element === 'poison') &&
       run.items.includes('miracle_seed')
-        ? 2
+        ? 1
         : 0;
     const hRes = applyPlayerHeal(
       vals.heal + bonusHeal,
@@ -729,13 +708,25 @@ export function playCardInCombat(
 
   // 4. Self buffs, resources & powers
   if (vals.strength) {
-    playerStatuses.strength += vals.strength;
+    let strGain = vals.strength;
+    if (vals.sleepBonusStrength && anyEnemySleeping) {
+      strGain += vals.sleepBonusStrength;
+      log.push({
+        id: nextEventId(),
+        text: `「${def.name}」触发睡眠共鸣：力量翻倍（+${strGain}）！`,
+        tone: 'system',
+      });
+    }
+    playerStatuses.strength += strGain;
     popups.push({
       id: nextEventId(),
       targetId: 'player',
-      text: `+${vals.strength} 力量`,
+      text: `+${strGain} 力量`,
       color: '#f59e0b',
     });
+  }
+  if (vals.sleepNextTurnEnergy && anyEnemySleeping) {
+    playerStatuses.nextTurnEnergy += vals.sleepNextTurnEnergy;
   }
   if (vals.tempThorns) {
     playerStatuses.tempThorns += vals.tempThorns;
@@ -763,15 +754,6 @@ export function playCardInCombat(
       color: '#38bdf8',
     });
   }
-  if (vals.solarCharge) {
-    playerStatuses.solarCharge += vals.solarCharge;
-    popups.push({
-      id: nextEventId(),
-      targetId: 'player',
-      text: `☀️ +${vals.solarCharge} 蓄力`,
-      color: '#fde047',
-    });
-  }
   if (vals.nextTurnEnergy) {
     playerStatuses.nextTurnEnergy += vals.nextTurnEnergy;
   }
@@ -780,6 +762,26 @@ export function playCardInCombat(
   if (vals.waterPressurePerTurn) playerStatuses.waterPressurePerTurn += vals.waterPressurePerTurn;
   if (vals.venomMistPerTurn) playerStatuses.venomMist += vals.venomMistPerTurn;
   if (vals.ingrainRegen) playerStatuses.ingrain += vals.ingrainRegen;
+
+  // Delayed Solar Beam charge (does NOT deal damage now, does NOT wake Sleep!)
+  if (vals.delayedSolarBeamDmg && resolvedTargetUid) {
+    pendingSolarBeam = {
+      targetUid: resolvedTargetUid,
+      baseDamage: vals.delayedSolarBeamDmg,
+      cardName: `${def.name}${card.upgraded ? '+' : ''}`,
+    };
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: `☀️ 蓄力日光束 (${vals.delayedSolarBeamDmg})`,
+      color: '#fde047',
+    });
+    log.push({
+      id: nextEventId(),
+      text: `☀️ 开始吸收日光！若下回合前未被敌人攻击，将自动发射 ${vals.delayedSolarBeamDmg} 点基础伤害的日光束！`,
+      tone: 'system',
+    });
+  }
 
   // Haze: dispel all enemy Strength & Thorns!
   if (vals.dispelEnemyBuffs) {
@@ -911,29 +913,36 @@ export function playCardInCombat(
       if (vals.poison) {
         const applied = vals.poison + poisonBonus;
         enemies[idx].statuses.poison += applied;
+        enemies[idx].statuses.poisonTurns = 3;
         popups.push({
           id: nextEventId(),
           targetId: enemies[idx].uid,
-          text: `☠️ +${applied} 剧毒`,
+          text: `☠️ +${applied} 剧毒(3回合)`,
           color: '#c084fc',
         });
       }
       if (vals.bonusPoisonIfPoisoned && enemies[idx].statuses.poison > 0) {
         const extra = vals.bonusPoisonIfPoisoned + poisonBonus;
         enemies[idx].statuses.poison += extra;
+        enemies[idx].statuses.poisonTurns = 3;
         popups.push({
           id: nextEventId(),
           targetId: enemies[idx].uid,
-          text: `☠️ +${extra} 剧毒`,
+          text: `☠️ +${extra} 剧毒(刷新)`,
           color: '#c084fc',
         });
       }
       if (vals.leechSeed) {
-        enemies[idx].statuses.leechSeed += vals.leechSeed;
+        const duration = vals.leechSeedTurns ?? 3;
+        enemies[idx].statuses.leechSeed = Math.max(enemies[idx].statuses.leechSeed, vals.leechSeed);
+        enemies[idx].statuses.leechSeedTurns = Math.max(
+          enemies[idx].statuses.leechSeedTurns,
+          duration
+        );
         popups.push({
           id: nextEventId(),
           targetId: enemies[idx].uid,
-          text: `🌱 寄生 ${enemies[idx].statuses.leechSeed}`,
+          text: `🌱 寄生 ${enemies[idx].statuses.leechSeed} (${enemies[idx].statuses.leechSeedTurns}回合)`,
           color: '#4ade80',
         });
       }
@@ -976,10 +985,7 @@ export function playCardInCombat(
     }
   }
 
-  // Consume 1 Solar Charge after Solar Beam fires; consume Water Pressure after Hydro Cannon fires
-  if (usedSolarCharge) {
-    playerStatuses.solarCharge = Math.max(0, playerStatuses.solarCharge - 1);
-  }
+  // Consume Water Pressure after Hydro Cannon fires
   if (shouldConsumePressure) {
     playerStatuses.waterPressure = 0;
   }
@@ -1003,12 +1009,13 @@ export function playCardInCombat(
     enemies = hRes.enemies;
   }
 
-  // Venom Mist power: every Skill played applies poison to all alive enemies!
+  // Venom Mist power: every Skill played applies poison to all alive enemies & refreshes 3-turn timer!
   if (def.cardType === 'skill' && playerStatuses.venomMist > 0) {
     const mistStacks = playerStatuses.venomMist + poisonBonus;
     for (let i = 0; i < enemies.length; i++) {
       if (enemies[i].hp > 0) {
         enemies[i].statuses.poison += mistStacks;
+        enemies[i].statuses.poisonTurns = 3;
         popups.push({
           id: nextEventId(),
           targetId: enemies[i].uid,
@@ -1137,8 +1144,9 @@ export function playCardInCombat(
       relayDefeated: relayRes.relayDefeated,
       relayBanner: relayRes.relayBanner,
       lastAnimKey: combat.lastAnimKey + 1,
-      playerAnim: def.cardType === 'attack' ? 'attack' : 'idle',
+      playerAnim: def.cardType === 'attack' && !vals.delayedSolarBeamDmg ? 'attack' : 'idle',
       hitEnemyUids,
+      pendingSolarBeam,
     },
   };
 }
@@ -1153,6 +1161,7 @@ export function endPlayerTurn(run: RunState): RunState {
   let focusSashUsed = combat.focusSashUsed;
   let sitrusUsed = combat.sitrusUsed;
   let playerWasHit = false;
+  let pendingSolarBeam = combat.pendingSolarBeam;
   const playerStatuses: StatusEffects = { ...combat.playerStatuses };
   let enemies = combat.enemies.map((e) => ({ ...e, statuses: { ...e.statuses } }));
   let discardPile = [...combat.discardPile, ...combat.hand];
@@ -1272,6 +1281,21 @@ export function endPlayerTurn(run: RunState): RunState {
       }
 
       if (move.damage) {
+        // 被敌人攻击直接打断日光束蓄力！（睡眠/冰冻跳过攻击则不会打断）
+        if (pendingSolarBeam) {
+          pendingSolarBeam = null;
+          popups.push({
+            id: nextEventId(),
+            targetId: 'player',
+            text: '💥 日光束被打断!',
+            color: '#f87171',
+          });
+          log.push({
+            id: nextEventId(),
+            text: `💥 遭到 ${enemy.name} 攻击，日光束蓄力被打断取消了！`,
+            tone: 'damage',
+          });
+        }
         const hits = move.hits ?? 1;
         for (let h = 0; h < hits; h++) {
           if (nextHp <= 0) break;
@@ -1396,13 +1420,30 @@ export function endPlayerTurn(run: RunState): RunState {
       enemy = poisonRes.enemy;
       hitEnemyUids.push(enemy.uid);
       if (enemy.hp > 0) {
-        enemy.statuses.poison += 1; // 剧毒递增：越拖越痛！
+        const remTurns = Math.max(0, (enemy.statuses.poisonTurns || 1) - 1);
+        enemy.statuses.poisonTurns = remTurns;
+        if (remTurns <= 0) {
+          enemy.statuses.poison = 0;
+          popups.push({
+            id: nextEventId(),
+            targetId: enemy.uid,
+            text: '毒效消散',
+            color: '#94a3b8',
+          });
+          log.push({
+            id: nextEventId(),
+            text: `${enemy.name} 受到 ${poisonDmg} 点剧毒真伤后，身上毒效消散了。`,
+            tone: 'system',
+          });
+        } else {
+          enemy.statuses.poison += 1;
+          log.push({
+            id: nextEventId(),
+            text: `${enemy.name} 受到 ${poisonDmg} 点剧毒真伤（加深至 ${enemy.statuses.poison} 层，剩 ${remTurns} 回合）！`,
+            tone: 'burn',
+          });
+        }
       }
-      log.push({
-        id: nextEventId(),
-        text: `${enemy.name} 受到 ${poisonDmg} 点剧毒真伤（剧毒加深至 ${enemy.statuses.poison} 层）！`,
-        tone: 'burn',
-      });
     }
 
     if (enemy.hp > 0 && enemy.statuses.leechSeed > 0 && nextHp > 0) {
@@ -1427,6 +1468,19 @@ export function endPlayerTurn(run: RunState): RunState {
       );
       nextHp = hRes.hp;
       playerBlock = hRes.playerBlock;
+
+      if (enemy.hp > 0) {
+        const remSeedTurns = Math.max(0, (enemy.statuses.leechSeedTurns || 1) - 1);
+        enemy.statuses.leechSeedTurns = remSeedTurns;
+        if (remSeedTurns <= 0) {
+          enemy.statuses.leechSeed = 0;
+          log.push({
+            id: nextEventId(),
+            text: `${enemy.name} 身上的寄生种子枯萎消散了。`,
+            tone: 'system',
+          });
+        }
+      }
     }
 
     if (enemy.statuses.weak > 0) enemy.statuses.weak -= 1;
@@ -1511,6 +1565,95 @@ export function endPlayerTurn(run: RunState): RunState {
   if (playerStatuses.vulnerable > 0) playerStatuses.vulnerable -= 1;
   playerStatuses.tempThorns = 0;
 
+  // 延迟日光束自动发射（未被打断时！）
+  let solarFired = false;
+  if (pendingSolarBeam) {
+    let targetIdx = enemies.findIndex(
+      (e) => e.uid === pendingSolarBeam!.targetUid && e.hp > 0
+    );
+    if (targetIdx === -1) {
+      targetIdx = enemies.findIndex((e) => e.hp > 0);
+    }
+    if (targetIdx !== -1) {
+      let dmg =
+        pendingSolarBeam.baseDamage +
+        playerStatuses.strength +
+        stage.allAttackFlatBonus +
+        (run.items.includes('miracle_seed') ? 3 : 0) +
+        (run.items.includes('life_orb') ? 3 : 0) +
+        ((combat.isBossFight || combat.isEliteFight) && run.items.includes('expert_belt') ? 3 : 0);
+      if (playerStatuses.weak > 0) dmg = Math.floor(dmg * 0.75);
+      if (enemies[targetIdx].statuses.vulnerable > 0) dmg = Math.floor(dmg * 1.5);
+      dmg = Math.max(0, dmg);
+
+      const beamRes = dealDamageToEnemy(enemies[targetIdx], dmg, popups, log, {
+        popupLabel: `☀️ -${dmg}!`,
+        color: '#fde047',
+      });
+      enemies[targetIdx] = beamRes.enemy;
+      hitEnemyUids.push(enemies[targetIdx].uid);
+      solarFired = true;
+      log.push({
+        id: nextEventId(),
+        text: `☀️「${pendingSolarBeam.cardName}」蓄力完成轰然爆发，对 ${enemies[targetIdx].name} 造成 ${dmg} 点毁灭伤害！`,
+        tone: 'damage',
+      });
+    }
+    pendingSolarBeam = null;
+
+    // 若日光束直接击杀敌人，检查车轮换怪或直接胜利！
+    const postBeamRelay = maybeAdvanceTrainerRelay(
+      enemies,
+      relayRes.relayQueue,
+      relayRes.relayDefeated,
+      combat.relayTotal,
+      combat.trainerName,
+      run.ascension,
+      run.items,
+      log
+    );
+    enemies = postBeamRelay.enemies;
+    relayRes.relayQueue = postBeamRelay.relayQueue;
+    relayRes.relayDefeated = postBeamRelay.relayDefeated;
+    if (postBeamRelay.relayBanner) {
+      relayRes.relayBanner = postBeamRelay.relayBanner;
+    }
+
+    const beamClearedAll =
+      enemies.every((e) => e.hp <= 0) && relayRes.relayQueue.length === 0;
+    if (beamClearedAll) {
+      nextHp = applyPostVictoryHeals(run, nextHp, log);
+      return {
+        ...run,
+        hp: nextHp,
+        stats: {
+          ...run.stats,
+          enemiesDefeated: run.stats.enemiesDefeated + newlyDefeated + 1,
+          elitesDefeated: run.stats.elitesDefeated + (combat.isEliteFight ? 1 : 0),
+        },
+        combat: {
+          ...combat,
+          enemies,
+          hand: [],
+          discardPile,
+          playerBlock: 0,
+          focusSashUsed,
+          sitrusUsed,
+          phase: 'victory',
+          log: log.slice(-20),
+          popups,
+          relayQueue: relayRes.relayQueue,
+          relayDefeated: relayRes.relayDefeated,
+          relayBanner: relayRes.relayBanner,
+          lastAnimKey: combat.lastAnimKey + 1,
+          playerAnim: 'attack',
+          hitEnemyUids,
+          pendingSolarBeam: null,
+        },
+      };
+    }
+  }
+
   // 护盾留存（杰尼龟线「激流」& Mega 妙蛙花「厚脂肪」）
   const retainedBlock = Math.min(playerBlock, stage.blockRetainCap);
   if (retainedBlock > 0) {
@@ -1578,8 +1721,9 @@ export function endPlayerTurn(run: RunState): RunState {
       relayDefeated: relayRes.relayDefeated,
       relayBanner: relayRes.relayBanner,
       lastAnimKey: combat.lastAnimKey + 1,
-      playerAnim: playerWasHit ? 'hit' : 'idle',
+      playerAnim: solarFired ? 'attack' : playerWasHit ? 'hit' : 'idle',
       hitEnemyUids,
+      pendingSolarBeam: null,
     },
   };
 }

@@ -39,11 +39,12 @@ export function createEmptyStatuses(): StatusEffects {
     frost: 0,
     frozen: 0,
     poison: 0,
+    poisonTurns: 0,
     venomMist: 0,
     leechSeed: 0,
+    leechSeedTurns: 0,
     ingrain: 0,
     sleep: 0,
-    solarCharge: 0,
     nextTurnEnergy: 0,
   };
 }

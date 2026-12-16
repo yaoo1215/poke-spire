@@ -39,6 +39,7 @@ export function createNewRun(pokemonLineId = 'charmander', ascension = 0): RunSt
     hp: startMaxHp,
     maxHp: startMaxHp,
     gold: 65,
+    cardsRemovedCount: 0,
     deck: line.starterDeckDefIds.map((defId) => createCardInstance(defId)),
     items: [],
     map: generateActMap(1, ascension),
@@ -198,7 +199,7 @@ export function generateShop(run: RunState): ShopState {
       price: Math.round(def.price * asc.shopPriceMult),
       sold: false,
     })),
-    removePrice: Math.round(55 * asc.shopPriceMult),
+    removePrice: Math.round((55 + (run.cardsRemovedCount ?? 0) * 25) * asc.shopPriceMult),
     removedCard: false,
   };
 }

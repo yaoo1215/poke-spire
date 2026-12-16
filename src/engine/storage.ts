@@ -1,7 +1,7 @@
 import { MAX_ASCENSION } from '../data/ascension';
 import { MetaProgress, RunState } from '../types/game';
 
-export const RUN_SAVE_KEY = 'poke-spire-run-v3';
+export const RUN_SAVE_KEY = 'poke-spire-run-v4';
 export const META_SAVE_KEY = 'poke-spire-meta-v1';
 
 export const CURRENT_META_SCHEMA = 2;

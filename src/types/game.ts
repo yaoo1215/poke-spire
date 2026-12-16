@@ -65,12 +65,14 @@ export interface CardValues {
   bonusPoisonIfPoisoned?: number;
   venomMistPerTurn?: number;
   leechSeed?: number;
+  leechSeedTurns?: number;
   lifestealRatio?: number;
   ingrainRegen?: number;
   sleepTurns?: number;
-  solarCharge?: number;
+  sleepBonusStrength?: number;
+  sleepNextTurnEnergy?: number;
+  delayedSolarBeamDmg?: number;
   nextTurnEnergy?: number;
-  solarBeamBonusDmg?: number;
 }
 
 export interface CardDefinition {
@@ -111,12 +113,13 @@ export interface StatusEffects {
   frost: number; // Enemy: reaches 5 -> Frozen (skip 1 turn)
   frozen: number; // Enemy: skips turn, does NOT wake on damage
   // Grass / Poison / Sleep
-  poison: number; // Enemy: true damage ignoring block, +1 stack every enemy turn!
+  poison: number; // Enemy: true damage ignoring block, +1 stack per turn while active
+  poisonTurns: number; // Enemy: expires after 3 turns unless refreshed by reapplying poison
   venomMist: number; // Player power: apply X poison to all enemies per skill played
   leechSeed: number; // Enemy: drains X HP to player each enemy turn
+  leechSeedTurns: number; // Enemy: remaining turns of leech seed
   ingrain: number; // Player power: heal X + block X end of turn
   sleep: number; // Enemy: up to 3 turns, wakes immediately on ANY damage!
-  solarCharge: number; // Player: discounts Solar Beam & boosts damage
   nextTurnEnergy: number; // Player: extra energy next turn
 }
 
@@ -293,6 +296,11 @@ export interface CombatState {
   lastAnimKey: number;
   playerAnim: 'idle' | 'attack' | 'hit';
   hitEnemyUids: string[];
+  pendingSolarBeam: {
+    targetUid: string;
+    baseDamage: number;
+    cardName: string;
+  } | null;
 }
 
 export interface RewardState {
@@ -377,6 +385,7 @@ export interface RunState {
   hp: number;
   maxHp: number;
   gold: number;
+  cardsRemovedCount: number;
   deck: CardInstance[];
   items: string[];
   map: MapNode[];

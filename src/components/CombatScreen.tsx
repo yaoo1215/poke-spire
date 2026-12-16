@@ -255,8 +255,13 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                 💧 水压 {combat.playerStatuses.waterPressure}/5
               </span>
             )}
-            {combat.playerStatuses.solarCharge > 0 && (
-              <span className="status-chip sunny">☀️ 蓄力 {combat.playerStatuses.solarCharge}</span>
+            {combat.pendingSolarBeam && (
+              <span
+                className="status-chip sunny"
+                title="下回合开始自动发射！期间若遭到敌人攻击将被打断取消"
+              >
+                ☀️ 日光束蓄力 ({combat.pendingSolarBeam.baseDamage})
+              </span>
             )}
             {combat.playerStatuses.nextTurnEnergy > 0 && (
               <span className="status-chip sunny">
@@ -366,13 +371,19 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                     </span>
                   )}
                   {enemy.statuses.poison > 0 && (
-                    <span className="status-chip poison" title="无视格挡扣血，每回合结束+1层">
-                      ☠️ 剧毒 {enemy.statuses.poison}
+                    <span
+                      className="status-chip poison"
+                      title="无视格挡扣血且每回合+1，倒计时归零后消散（续毒刷新至3回合）"
+                    >
+                      ☠️ 剧毒 {enemy.statuses.poison} ({enemy.statuses.poisonTurns}回合)
                     </span>
                   )}
                   {enemy.statuses.leechSeed > 0 && (
-                    <span className="status-chip grass" title="每回合吸敌血回复给自己">
-                      🌱 寄生 {enemy.statuses.leechSeed}
+                    <span
+                      className="status-chip grass"
+                      title="每回合吸敌血回复给自己，倒计时归零后消散"
+                    >
+                      🌱 寄生 {enemy.statuses.leechSeed} ({enemy.statuses.leechSeedTurns}回合)
                     </span>
                   )}
                   {enemy.statuses.frost > 0 && (

@@ -371,6 +371,7 @@ export const RewardScreen: React.FC<RewardScreenProps> = ({
         {reward.itemReward && (
           <p style={{ fontSize: 12, color: '#93c5fd', marginTop: 8 }}>
             {reward.itemReward.name}：{reward.itemReward.description}
+            {!reward.itemClaimed && '（如不需要该道具，可不点击直接继续以跳过）'}
           </p>
         )}
       </div>
@@ -479,24 +480,35 @@ export const TreasureScreen: React.FC<TreasureScreenProps> = ({ run, onClaimTrea
       </div>
 
       {treasure.itemChoices.length > 0 ? (
-        <div className="center-choices">
-          {treasure.itemChoices.map((item) => (
-            <div key={item.id} className="center-choice-card">
-              <div style={{ fontSize: 38 }}>{item.icon}</div>
-              <h3 style={{ margin: 0 }}>{item.name}</h3>
-              <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>
-                {item.description}
-              </p>
-              <button
-                type="button"
-                className="btn btn-gold"
-                onClick={() => onClaimTreasure(item.id)}
-              >
-                拿走金币并装备
-              </button>
-            </div>
-          ))}
-        </div>
+        <>
+          <div className="center-choices">
+            {treasure.itemChoices.map((item) => (
+              <div key={item.id} className="center-choice-card">
+                <div style={{ fontSize: 38 }}>{item.icon}</div>
+                <h3 style={{ margin: 0 }}>{item.name}</h3>
+                <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13 }}>
+                  {item.description}
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  onClick={() => onClaimTreasure(item.id)}
+                >
+                  拿走金币并装备
+                </button>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'center' }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => onClaimTreasure(undefined)}
+            >
+              跳过道具，只拿 {treasure.gold} 金币离开
+            </button>
+          </div>
+        </>
       ) : (
         <div style={{ display: 'flex', justifyContent: 'center' }}>
           <button
@@ -730,11 +742,14 @@ export const RedInviteScreen: React.FC<RedInviteScreenProps> = ({
           <Crown size={14} /> 白银山之巅 · 隐藏终极挑战
         </div>
         <h2 style={{ margin: '8px 0', fontSize: 28 }}>传奇训练家 · 赤红 现身了！</h2>
-        <p style={{ color: '#cbd5e1', fontSize: 15, margin: '8px auto 22px', maxWidth: 520 }}>
+        <p style={{ color: '#cbd5e1', fontSize: 15, margin: '8px auto 16px', maxWidth: 520 }}>
           “......！”
           <br />
           在最高难度 Lv.5 击败青绿后，沉默的传奇训练家从风雪中走来，向你的完全体牌组发起终极 3 只车轮决战（皮卡丘 → 卡比兽 → 妙蛙花）。
         </p>
+        <div className="full-heal-banner" style={{ marginBottom: 14 }}>
+          ✨ 迎战赤红前，你的生命值与全部状态已完全恢复至最佳！
+        </div>
 
         <div className="evo-hero" style={{ gap: 18 }}>
           <PokemonSprite dexId={25} name="皮卡丘" size={96} />
@@ -928,7 +943,7 @@ export const ShopScreen: React.FC<ShopScreenProps> = ({
                 🧹 忘光老爷爷（删牌）
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                永久移除牌组中的 1 张牌，提高核心流派牌上手率（每店限 1 次）。
+                永久移除牌组中的 1 张牌（每店限 1 次，本局每删 1 次后续价格 +25 金币）。
               </div>
             </div>
             <button

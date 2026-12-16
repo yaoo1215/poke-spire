@@ -144,7 +144,7 @@ export const HELD_ITEMS: Record<string, HeldItemDefinition> = {
     name: '奇迹种子',
     price: 115,
     icon: '🌱',
-    description: '每场战斗开始对所有敌人施加 2 层「寄生种子」，且卡牌回复量 +2。',
+    description: '所有草系攻击伤害 +3；战斗中通过卡牌回复生命时额外 +1 HP。',
     onlyForType: 'grass',
   },
   black_sludge: {

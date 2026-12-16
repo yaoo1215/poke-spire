@@ -643,7 +643,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
   },
 
   // =========================================================
-  // 🌿 草/毒系 / 妙蛙种子线 (18 张：剧毒滚雪球 / 寄生吸血 / 催眠日光束)
+  // 🌿 草/毒系 / 妙蛙种子线 (18 张：剧毒倒计时 / 寄生续航 / 催眠延迟日光束)
   // =========================================================
   poison_powder: {
     id: 'poison_powder',
@@ -655,10 +655,10 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     archetypeTag: '剧毒',
     cost: 1,
     target: 'enemy',
-    base: { poison: 3, block: 5 },
-    upgraded: { poison: 5, block: 7 },
+    base: { poison: 3, block: 4 },
+    upgraded: { poison: 4, block: 6 },
     description: (u) =>
-      `获得 ${u ? 7 : 5} 格挡，施加 ${u ? 5 : 3} 层「剧毒」（无视格挡，每回合自动+1）。`,
+      `获得 ${u ? 6 : 4} 格挡，施加 ${u ? 4 : 3} 层「剧毒」（无视格挡且每回合+1，持续 3 回合，续毒刷新）。`,
   },
   toxic_fang: {
     id: 'toxic_fang',
@@ -672,7 +672,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     target: 'enemy',
     base: { damage: 6, poison: 2 },
     upgraded: { damage: 9, poison: 3 },
-    description: (u) => `造成 ${u ? 9 : 6} 点伤害，施加 ${u ? 3 : 2} 层「剧毒」。`,
+    description: (u) => `造成 ${u ? 9 : 6} 点伤害，施加 ${u ? 3 : 2} 层「剧毒」并刷新毒效至 3 回合。`,
   },
   sludge_bomb: {
     id: 'sludge_bomb',
@@ -686,7 +686,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     target: 'all_enemies',
     base: { damage: 5, poison: 2 },
     upgraded: { damage: 8, poison: 3 },
-    description: (u) => `对所有敌人造成 ${u ? 8 : 5} 伤害并施加 ${u ? 3 : 2} 层「剧毒」。`,
+    description: (u) => `对所有敌人造成 ${u ? 8 : 5} 伤害并施加 ${u ? 3 : 2} 层「剧毒」（持续 3 回合）。`,
   },
   venoshock: {
     id: 'venoshock',
@@ -698,10 +698,10 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     archetypeTag: '剧毒',
     cost: 1,
     target: 'enemy',
-    base: { damage: 8, doubleDmgIfPoisoned: true, bonusPoisonIfPoisoned: 2 },
-    upgraded: { damage: 11, doubleDmgIfPoisoned: true, bonusPoisonIfPoisoned: 3 },
+    base: { damage: 7, doubleDmgIfPoisoned: true, bonusPoisonIfPoisoned: 2 },
+    upgraded: { damage: 10, doubleDmgIfPoisoned: true, bonusPoisonIfPoisoned: 3 },
     description: (u) =>
-      `造成 ${u ? 11 : 8} 伤害；若目标身中「剧毒」，伤害翻倍并追加 ${u ? 3 : 2} 层剧毒！`,
+      `造成 ${u ? 10 : 7} 伤害；若目标身中「剧毒」，伤害翻倍并追加 ${u ? 3 : 2} 层剧毒（刷新 3 回合）！`,
   },
   acid_armor: {
     id: 'acid_armor',
@@ -713,9 +713,9 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     archetypeTag: '剧毒',
     cost: 1,
     target: 'enemy',
-    base: { block: 9, weak: 2 },
-    upgraded: { block: 13, weak: 3 },
-    description: (u) => `获得 ${u ? 13 : 9} 点格挡，并对目标施加 ${u ? 3 : 2} 层「虚弱」。`,
+    base: { block: 8, weak: 2 },
+    upgraded: { block: 12, weak: 3 },
+    description: (u) => `获得 ${u ? 12 : 8} 点格挡，并对目标施加 ${u ? 3 : 2} 层「虚弱」。`,
   },
   venom_mist_power: {
     id: 'venom_mist_power',
@@ -732,10 +732,10 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     base: { venomMistPerTurn: 1, block: 5 },
     upgraded: { venomMistPerTurn: 1, block: 8 },
     description: (u) =>
-      `【能力】获得 ${u ? 8 : 5} 格挡；此后每打出 1 张技能牌，对所有敌人施加 1 层「剧毒」。`,
+      `【能力】获得 ${u ? 8 : 5} 格挡；此后每打出 1 张技能牌，对所有敌人施加 1 层「剧毒」并刷新回合。`,
   },
 
-  // --- 寄生吸血永动机流 ---
+  // --- 寄生续航流（削弱过度回血与种子数量，种子改为限时持续） ---
   leech_seed: {
     id: 'leech_seed',
     name: '寄生种子',
@@ -746,10 +746,10 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     archetypeTag: '寄生',
     cost: 1,
     target: 'enemy',
-    base: { leechSeed: 4, block: 5 },
-    upgraded: { leechSeed: 6, block: 7 },
+    base: { leechSeed: 3, leechSeedTurns: 3, block: 4 },
+    upgraded: { leechSeed: 4, leechSeedTurns: 4, block: 6 },
     description: (u) =>
-      `获得 ${u ? 7 : 5} 格挡，种植 ${u ? 6 : 4} 层「寄生种子」（每回合吸敌血回己并转盾）。`,
+      `获得 ${u ? 6 : 4} 格挡，种植持续 ${u ? 4 : 3} 回合的「寄生种子」（每回合吸取 ${u ? 4 : 3} 点生命）。`,
   },
   vine_whip: {
     id: 'vine_whip',
@@ -761,9 +761,9 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     archetypeTag: '寄生',
     cost: 1,
     target: 'enemy',
-    base: { damage: 7, heal: 3 },
-    upgraded: { damage: 10, heal: 5 },
-    description: (u) => `造成 ${u ? 10 : 7} 点伤害，回复 ${u ? 5 : 3} 点生命（溢出转格挡）。`,
+    base: { damage: 8, weak: 1 },
+    upgraded: { damage: 11, weak: 2 },
+    description: (u) => `造成 ${u ? 11 : 8} 点草系伤害，施加 ${u ? 2 : 1} 层「虚弱」。`,
   },
   giga_drain: {
     id: 'giga_drain',
@@ -775,10 +775,10 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     archetypeTag: '寄生',
     cost: 1,
     target: 'enemy',
-    base: { damage: 9, lifestealRatio: 0.5 },
-    upgraded: { damage: 13, lifestealRatio: 0.65 },
+    base: { damage: 8, lifestealRatio: 0.5 },
+    upgraded: { damage: 12, lifestealRatio: 0.5 },
     description: (u) =>
-      `造成 ${u ? 13 : 9} 伤害，并回复相当于伤害 ${u ? '65%' : '50%'} 的生命值。`,
+      `造成 ${u ? 12 : 8} 伤害，并回复相当于造成生命伤害 50% 的生命值。`,
   },
   synthesis: {
     id: 'synthesis',
@@ -790,10 +790,9 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     archetypeTag: '寄生',
     cost: 1,
     target: 'self',
-    base: { heal: 7, draw: 1 },
-    upgraded: { heal: 10, draw: 1 },
-    description: (u) =>
-      `回复 ${u ? 10 : 7} 点生命（满血溢出部分转为格挡）并抽 1 张牌。`,
+    base: { heal: 6 },
+    upgraded: { heal: 9 },
+    description: (u) => `回复 ${u ? 9 : 6} 点生命（满血溢出部分转为格挡）。`,
   },
   ingrain_power: {
     id: 'ingrain_power',
@@ -803,12 +802,13 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     cardType: 'power',
     rarity: 'uncommon',
     archetypeTag: '寄生',
-    cost: 1,
+    cost: 2,
+    upgradedCost: 1,
     target: 'self',
     exhaust: true,
-    base: { ingrainRegen: 4 },
-    upgraded: { ingrainRegen: 6 },
-    description: (u) => `【能力】每回合结束时，回复 ${u ? 6 : 4} 点生命并获得 ${u ? 6 : 4} 点格挡。`,
+    base: { ingrainRegen: 2 },
+    upgraded: { ingrainRegen: 3 },
+    description: (u) => `【能力】每回合结束时，回复 ${u ? 3 : 2} 点生命并获得 ${u ? 3 : 2} 点格挡。`,
   },
   seed_bomb: {
     id: 'seed_bomb',
@@ -820,19 +820,19 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     archetypeTag: '寄生',
     cost: 2,
     target: 'all_enemies',
-    base: { damage: 13, heal: 6 },
-    upgraded: { damage: 18, heal: 9 },
-    description: (u) => `对所有敌人造成 ${u ? 18 : 13} 伤害，并回复 ${u ? 9 : 6} 点生命。`,
+    base: { damage: 14 },
+    upgraded: { damage: 19 },
+    description: (u) => `对所有敌人造成 ${u ? 19 : 14} 点草系范围伤害。`,
   },
 
-  // --- 催眠蓄力 / 日光重炮流 ---
+  // --- 催眠体系 & 延迟重炮日光束（强联动！） ---
   sleep_powder: {
     id: 'sleep_powder',
     name: '催眠粉',
     pool: 'signature:bulbasaur',
     element: 'grass',
     cardType: 'skill',
-    rarity: 'uncommon',
+    rarity: 'common',
     archetypeTag: '催眠',
     cost: 1,
     upgradedCost: 0,
@@ -842,6 +842,22 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     upgraded: { sleepTurns: 3 },
     description: () =>
       `使目标陷入最多 3 回合「睡眠」（无法行动，受任何伤害立刻惊醒）。消耗。`,
+  },
+  grass_whistle: {
+    id: 'grass_whistle',
+    name: '青草笛',
+    pool: 'signature:bulbasaur',
+    element: 'grass',
+    cardType: 'skill',
+    rarity: 'uncommon',
+    archetypeTag: '催眠',
+    cost: 1,
+    target: 'enemy',
+    exhaust: true,
+    base: { sleepTurns: 2, block: 4 },
+    upgraded: { sleepTurns: 3, block: 7 },
+    description: (u) =>
+      `获得 ${u ? 7 : 4} 格挡，使目标陷入最多 ${u ? 3 : 2} 回合「睡眠」（受任何伤害惊醒）。消耗。`,
   },
   sweet_scent: {
     id: 'sweet_scent',
@@ -864,29 +880,14 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     pool: 'type:grass',
     element: 'grass',
     cardType: 'skill',
-    rarity: 'common',
-    archetypeTag: '催眠',
-    cost: 1,
-    target: 'self',
-    base: { strength: 2, solarCharge: 1, nextTurnEnergy: 1 },
-    upgraded: { strength: 3, solarCharge: 1, nextTurnEnergy: 2 },
-    description: (u) =>
-      `获得 ${u ? 3 : 2} 力量、1 层「蓄力」，下回合额外获得 ${u ? 2 : 1} 点能量。`,
-  },
-  sunny_bloom: {
-    id: 'sunny_bloom',
-    name: '晴日蓄能',
-    pool: 'signature:bulbasaur',
-    element: 'grass',
-    cardType: 'skill',
     rarity: 'uncommon',
     archetypeTag: '催眠',
     cost: 1,
     target: 'self',
-    base: { block: 8, solarCharge: 1, draw: 1 },
-    upgraded: { block: 11, solarCharge: 1, draw: 2 },
+    base: { strength: 2, sleepBonusStrength: 2, sleepNextTurnEnergy: 1 },
+    upgraded: { strength: 3, sleepBonusStrength: 3, sleepNextTurnEnergy: 1 },
     description: (u) =>
-      `获得 ${u ? 11 : 8} 格挡、1 层「蓄力」并抽 ${u ? 2 : 1} 张牌（不惊醒睡眠敌人）。`,
+      `获得 ${u ? 3 : 2} 力量；若场上有敌人处于「睡眠」，额外再获得 ${u ? 3 : 2} 力量且下回合 +1 能量！`,
   },
   solar_beam: {
     id: 'solar_beam',
@@ -896,12 +897,12 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     cardType: 'attack',
     rarity: 'rare',
     archetypeTag: '催眠',
-    cost: 3,
+    cost: 2,
     target: 'enemy',
-    base: { damage: 28, solarBeamBonusDmg: 12 },
-    upgraded: { damage: 36, solarBeamBonusDmg: 16 },
+    base: { delayedSolarBeamDmg: 38 },
+    upgraded: { delayedSolarBeamDmg: 50 },
     description: (u) =>
-      `造成 ${u ? 36 : 28} 点重炮伤害！若持有「蓄力」，消耗 1 层使其降为 1 费并额外 +${u ? 16 : 12} 伤害！`,
+      `2费蓄力（不惊醒睡眠）：下回合开始自动对目标轰出 ${u ? 50 : 38} 点毁灭伤害！若期间遭到敌人攻击则打断取消。`,
   },
   petal_dance: {
     id: 'petal_dance',
