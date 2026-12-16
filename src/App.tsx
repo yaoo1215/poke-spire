@@ -28,60 +28,14 @@ import {
   startSecretRedBattle,
   transitionToNextAct,
 } from './engine/runEngine';
+import {
+  importMetaBackupCode,
+  loadMeta,
+  loadSavedRun,
+  RUN_SAVE_KEY,
+  saveMeta,
+} from './engine/storage';
 import { MetaProgress, RunState } from './types/game';
-
-const SAVE_KEY = 'poke-spire-run-v3';
-const META_KEY = 'poke-spire-meta-v1';
-
-const DEFAULT_META: MetaProgress = {
-  maxUnlockedAscension: 0,
-  clearedAscensions: [],
-  redDefeated: false,
-  totalRuns: 0,
-  totalWins: 0,
-};
-
-function loadMeta(): MetaProgress {
-  try {
-    const raw = localStorage.getItem(META_KEY);
-    if (!raw) return DEFAULT_META;
-    const parsed = JSON.parse(raw) as Partial<MetaProgress>;
-    return {
-      maxUnlockedAscension: Math.max(
-        0,
-        Math.min(MAX_ASCENSION, parsed.maxUnlockedAscension ?? 0)
-      ),
-      clearedAscensions: Array.isArray(parsed.clearedAscensions) ? parsed.clearedAscensions : [],
-      redDefeated: Boolean(parsed.redDefeated),
-      totalRuns: parsed.totalRuns ?? 0,
-      totalWins: parsed.totalWins ?? 0,
-    };
-  } catch {
-    return DEFAULT_META;
-  }
-}
-
-function saveMeta(meta: MetaProgress) {
-  try {
-    localStorage.setItem(META_KEY, JSON.stringify(meta));
-  } catch {
-    // Ignore storage errors
-  }
-}
-
-function loadSavedRun(): RunState | null {
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as RunState;
-    if (!parsed || !parsed.deck || !parsed.map || parsed.screen === 'title' || !parsed.act) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
 
 export const App: React.FC = () => {
   const [meta, setMeta] = useState<MetaProgress>(() => loadMeta());
@@ -102,16 +56,30 @@ export const App: React.FC = () => {
     try {
       if (run.screen === 'title') return;
       if (run.screen === 'victory' || run.screen === 'defeat') {
-        localStorage.removeItem(SAVE_KEY);
+        localStorage.removeItem(RUN_SAVE_KEY);
         setSavedRun(null);
       } else {
-        localStorage.setItem(SAVE_KEY, JSON.stringify(run));
+        localStorage.setItem(RUN_SAVE_KEY, JSON.stringify(run));
         setSavedRun(run);
       }
     } catch {
       // Ignore storage errors
     }
   }, [run]);
+
+  const handleImportBackup = useCallback(
+    (code: string): { ok: boolean; message: string } => {
+      const res = importMetaBackupCode(code, meta);
+      if (!res.ok) return { ok: false, message: res.error };
+      setMeta(res.meta);
+      setSelectedAscension(res.meta.maxUnlockedAscension);
+      return {
+        ok: true,
+        message: `恢复成功！当前已解锁 Lv.${res.meta.maxUnlockedAscension}，累计通关 ${res.meta.totalWins} 次。`,
+      };
+    },
+    [meta]
+  );
 
   const recordVictoryMeta = useCallback((ascension: number, defeatedRed: boolean) => {
     setMeta((prev) => {
@@ -481,6 +449,7 @@ export const App: React.FC = () => {
           }
           onChangeStarter={setSelectedStarter}
           onChangeAscension={setSelectedAscension}
+          onImportBackup={handleImportBackup}
           onStart={handleStartNewRun}
           onResume={handleResumeRun}
         />

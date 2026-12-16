@@ -251,7 +251,9 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
               </span>
             )}
             {combat.playerStatuses.waterPressure > 0 && (
-              <span className="status-chip frost">💧 水压 {combat.playerStatuses.waterPressure}</span>
+              <span className="status-chip frost">
+                💧 水压 {combat.playerStatuses.waterPressure}/5
+              </span>
             )}
             {combat.playerStatuses.solarCharge > 0 && (
               <span className="status-chip sunny">☀️ 蓄力 {combat.playerStatuses.solarCharge}</span>

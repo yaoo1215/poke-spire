@@ -423,11 +423,13 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     rarity: 'uncommon',
     archetypeTag: '铁壁',
     cost: 1,
-    upgradedCost: 0,
     target: 'enemy',
     base: { damageEqualToBlock: true },
-    upgraded: { damageEqualToBlock: true },
-    description: () => `造成等同于你当前「格挡值」的巨额伤害！`,
+    upgraded: { block: 5, damageEqualToBlock: true },
+    description: (u) =>
+      u
+        ? `先获得 5 点格挡，再造成等同于你当前「格挡值」的伤害！`
+        : `造成等同于你当前「格挡值」的伤害！`,
   },
   mirror_coat: {
     id: 'mirror_coat',
@@ -530,10 +532,10 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     archetypeTag: '水压',
     cost: 2,
     target: 'enemy',
-    base: { damage: 8, consumeWaterPressureHits: 1, consumeWaterPressureDmgPerHit: 8 },
-    upgraded: { damage: 11, consumeWaterPressureHits: 1, consumeWaterPressureDmgPerHit: 11 },
+    base: { damage: 8, consumeWaterPressureDmgPerStack: 8 },
+    upgraded: { damage: 11, consumeWaterPressureDmgPerStack: 10 },
     description: (u) =>
-      `消耗全部「水压」：先打 ${u ? 11 : 8}，每消耗 1 层水压再追加 1 发 ${u ? 11 : 8} 伤水炮！`,
+      `消耗全部「水压」（上限 5 层），发射单发巨型水炮：造成 ${u ? 11 : 8} 伤害，每消耗 1 层水压额外 +${u ? 10 : 8} 伤害！`,
   },
 
   // --- 寒霜冻结 / 黑雾控场流 ---
@@ -724,12 +726,13 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     rarity: 'rare',
     archetypeTag: '剧毒',
     cost: 1,
+    upgradedCost: 0,
     target: 'self',
     exhaust: true,
     base: { venomMistPerTurn: 1, block: 5 },
-    upgraded: { venomMistPerTurn: 2, block: 8 },
+    upgraded: { venomMistPerTurn: 1, block: 8 },
     description: (u) =>
-      `【能力】获得 ${u ? 8 : 5} 格挡；此后每打出 1 张技能牌，对所有敌人施加 ${u ? 2 : 1} 层「剧毒」。`,
+      `【能力】获得 ${u ? 8 : 5} 格挡；此后每打出 1 张技能牌，对所有敌人施加 1 层「剧毒」。`,
   },
 
   // --- 寄生吸血永动机流 ---
@@ -787,10 +790,10 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     archetypeTag: '寄生',
     cost: 1,
     target: 'self',
-    base: { heal: 8, draw: 1 },
-    upgraded: { heal: 12, draw: 2 },
+    base: { heal: 7, draw: 1 },
+    upgraded: { heal: 10, draw: 1 },
     description: (u) =>
-      `回复 ${u ? 12 : 8} 点生命（配合茂盛直接获得等量格挡！）并抽 ${u ? 2 : 1} 张牌。`,
+      `回复 ${u ? 10 : 7} 点生命（满血溢出部分转为格挡）并抽 1 张牌。`,
   },
   ingrain_power: {
     id: 'ingrain_power',

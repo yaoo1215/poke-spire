@@ -15,6 +15,8 @@ import {
 } from '../types/game';
 import { createEmptyStatuses, nextUid, pickRandomDistinct, shuffle } from './utils';
 
+export const MAX_WATER_PRESSURE = 5;
+
 let _eventCounter = 1;
 function nextEventId(): number {
   _eventCounter += 1;
@@ -120,6 +122,10 @@ export function computeCardDamage(
 
   if (vals.damagePerWaterPressure) {
     dmg += vals.damagePerWaterPressure * combat.playerStatuses.waterPressure;
+  }
+
+  if (vals.consumeWaterPressureDmgPerStack && combat.playerStatuses.waterPressure > 0) {
+    dmg += vals.consumeWaterPressureDmgPerStack * combat.playerStatuses.waterPressure;
   }
 
   if (vals.solarBeamBonusDmg && combat.playerStatuses.solarCharge > 0) {
@@ -458,13 +464,14 @@ function applyPlayerHeal(
     });
   }
 
-  // 妙蛙种子线特性「茂盛」：所有回复量（含溢出）全部转化为等量格挡！
-  if (stage.overhealToBlock) {
-    nextBlock += amount;
+  // 妙蛙种子线特性「茂盛」：仅满血溢出的过量回复才转化为等量格挡（避免一奶双吃！）
+  const overflow = Math.max(0, amount - actualHeal);
+  if (stage.overhealToBlock && overflow > 0) {
+    nextBlock += overflow;
     popups.push({
       id: nextEventId(),
       targetId: 'player',
-      text: `🌿 +${amount} 盾`,
+      text: `🌿 +${overflow} 溢出盾`,
       color: '#34d399',
     });
   }
@@ -740,11 +747,19 @@ export function playCardInCombat(
     });
   }
   if (vals.waterPressure) {
-    playerStatuses.waterPressure += vals.waterPressure;
+    const before = playerStatuses.waterPressure;
+    playerStatuses.waterPressure = Math.min(
+      MAX_WATER_PRESSURE,
+      playerStatuses.waterPressure + vals.waterPressure
+    );
+    const gained = playerStatuses.waterPressure - before;
     popups.push({
       id: nextEventId(),
       targetId: 'player',
-      text: `💧 +${vals.waterPressure} 水压`,
+      text:
+        gained > 0
+          ? `💧 +${gained} 水压 (${playerStatuses.waterPressure}/${MAX_WATER_PRESSURE})`
+          : `💧 水压已满 (${MAX_WATER_PRESSURE}/${MAX_WATER_PRESSURE})`,
       color: '#38bdf8',
     });
   }
@@ -811,14 +826,15 @@ export function playCardInCombat(
     });
   }
 
-  // Hydro Cannon consumes all Water Pressure for bonus multi-hits!
-  let consumedPressureCount = 0;
-  if (vals.consumeWaterPressureHits && playerStatuses.waterPressure > 0) {
-    consumedPressureCount = playerStatuses.waterPressure;
-    playerStatuses.waterPressure = 0;
+  // Hydro Cannon consumes all Water Pressure into ONE massive blast (no multi-hit flat-bonus multiplication!)
+  const pressureBeforeConsume = playerStatuses.waterPressure;
+  const shouldConsumePressure = Boolean(
+    vals.consumeWaterPressureDmgPerStack && pressureBeforeConsume > 0
+  );
+  if (shouldConsumePressure) {
     log.push({
       id: nextEventId(),
-      text: `「加农水炮」消耗了 ${consumedPressureCount} 层水压，倾泻 ${consumedPressureCount + 1} 发重炮！`,
+      text: `「加农水炮」消耗了全部 ${pressureBeforeConsume} 层水压，凝聚为单发超高压水炮！`,
       tone: 'damage',
     });
   }
@@ -836,20 +852,9 @@ export function playCardInCombat(
 
     if (vals.damage !== undefined || vals.damageEqualToBlock) {
       hitEnemyUids.push(enemies[idx].uid);
-      const totalHits = hits + consumedPressureCount;
-      for (let h = 0; h < totalHits; h++) {
+      for (let h = 0; h < hits; h++) {
         if (enemies[idx].hp <= 0) break;
-        const dmg =
-          h === 0 || !vals.consumeWaterPressureDmgPerHit
-            ? computeCardDamage(runForDmg, combatForDmg, card, enemies[idx])
-            : computeCardDamage(
-                runForDmg,
-                combatForDmg,
-                {
-                  ...card,
-                },
-                enemies[idx]
-              );
+        const dmg = computeCardDamage(runForDmg, combatForDmg, card, enemies[idx]);
         const res = dealDamageToEnemy(enemies[idx], dmg, popups, log);
         enemies[idx] = res.enemy;
         totalHpDealtForLifesteal += res.hpLost;
@@ -971,9 +976,12 @@ export function playCardInCombat(
     }
   }
 
-  // Consume 1 Solar Charge after Solar Beam fires
+  // Consume 1 Solar Charge after Solar Beam fires; consume Water Pressure after Hydro Cannon fires
   if (usedSolarCharge) {
     playerStatuses.solarCharge = Math.max(0, playerStatuses.solarCharge - 1);
+  }
+  if (shouldConsumePressure) {
+    playerStatuses.waterPressure = 0;
   }
 
   // Lifesteal heal (Giga Drain)
@@ -1514,7 +1522,10 @@ export function endPlayerTurn(run: RunState): RunState {
   }
 
   if (playerStatuses.waterPressurePerTurn > 0) {
-    playerStatuses.waterPressure += playerStatuses.waterPressurePerTurn;
+    playerStatuses.waterPressure = Math.min(
+      MAX_WATER_PRESSURE,
+      playerStatuses.waterPressure + playerStatuses.waterPressurePerTurn
+    );
   }
 
   if (playerStatuses.sunnyBurn > 0) {

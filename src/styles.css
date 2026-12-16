@@ -511,6 +511,35 @@ button:disabled {
   flex-wrap: wrap;
 }
 
+.subtle-link-btn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 8px;
+}
+
+.subtle-link-btn:hover {
+  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.backup-textarea {
+  width: 100%;
+  resize: none;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: #0b0f17;
+  color: #e2e8f0;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 /* ===== Map Screen ===== */
 .map-screen {
   flex: 1;

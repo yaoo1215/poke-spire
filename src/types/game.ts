@@ -54,8 +54,7 @@ export interface CardValues {
   damageEqualToBlock?: boolean;
   waterPressure?: number;
   damagePerWaterPressure?: number;
-  consumeWaterPressureHits?: number;
-  consumeWaterPressureDmgPerHit?: number;
+  consumeWaterPressureDmgPerStack?: number;
   waterPressurePerTurn?: number;
   frost?: number;
   dispelEnemyBuffs?: boolean;
@@ -346,8 +345,10 @@ export interface ShopState {
 }
 
 export interface MetaProgress {
+  schemaVersion: number;
   maxUnlockedAscension: number;
   clearedAscensions: number[];
+  unlockedPokemon: string[];
   redDefeated: boolean;
   totalRuns: number;
   totalWins: number;

@@ -4,11 +4,13 @@ import {
   ChevronLeft,
   ChevronRight,
   Coins,
+  Copy,
   Crown,
   Flame,
   Gift,
   HeartPulse,
   Lock,
+  Save,
   Sparkles,
   Swords,
   Trash2,
@@ -19,6 +21,7 @@ import { getEventDef } from '../data/events';
 import { getHeldItem } from '../data/items';
 import { getPokemonLine, getPokemonStage, STARTER_ORDER } from '../data/pokemon';
 import { createCardInstance } from '../engine/runEngine';
+import { exportMetaBackupCode } from '../engine/storage';
 import { CardInstance, MetaProgress, RunState } from '../types/game';
 import { CardView } from './CardView';
 import { DeckModal } from './DeckModal';
@@ -33,6 +36,7 @@ interface TitleScreenProps {
   savedRunSummary?: string;
   onChangeStarter: (lineId: string) => void;
   onChangeAscension: (level: number) => void;
+  onImportBackup: (code: string) => { ok: boolean; message: string };
   onStart: () => void;
   onResume: () => void;
 }
@@ -45,14 +49,35 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   savedRunSummary,
   onChangeStarter,
   onChangeAscension,
+  onImportBackup,
   onStart,
   onResume,
 }) => {
+  const [backupOpen, setBackupOpen] = useState(false);
+  const [importInput, setImportInput] = useState('');
+  const [backupMsg, setBackupMsg] = useState<string | null>(null);
+
   const ascInfo = getAscensionInfo(selectedAscension);
   const canIncrease = selectedAscension < MAX_ASCENSION;
   const isLocked = selectedAscension > meta.maxUnlockedAscension;
   const activeLine = getPokemonLine(selectedStarter);
   const heroStage = activeLine.stages[meta.redDefeated ? 3 : 2];
+  const backupCode = exportMetaBackupCode(meta);
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(backupCode);
+      setBackupMsg('✅ 备份码已复制！以后换设备或清缓存后粘贴即可恢复。');
+    } catch {
+      setBackupMsg('请长按或全选下方文本框手动复制备份码。');
+    }
+  };
+
+  const handleRestore = () => {
+    const res = onImportBackup(importInput);
+    setBackupMsg(res.ok ? `✅ ${res.message}` : `❌ ${res.message}`);
+    if (res.ok) setImportInput('');
+  };
 
   return (
     <main className={`title-screen title-atmospheric theme-${activeLine.primaryType}`}>
@@ -178,7 +203,99 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             {!isLocked && <ArrowRight size={17} />}
           </button>
         </div>
+
+        <button
+          type="button"
+          className="subtle-link-btn"
+          onClick={() => {
+            setBackupMsg(null);
+            setBackupOpen(true);
+          }}
+        >
+          <Save size={13} /> 永久进度备份 / 恢复（版本更新不丢解锁）
+        </button>
       </div>
+
+      {backupOpen && (
+        <div className="modal-backdrop" onClick={() => setBackupOpen(false)}>
+          <div
+            className="modal-panel"
+            style={{ maxWidth: 460 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: 10,
+              }}
+            >
+              <h3 style={{ margin: 0 }}>💾 永久进度备份与恢复</h3>
+              <button type="button" className="btn btn-compact" onClick={() => setBackupOpen(false)}>
+                关闭
+              </button>
+            </div>
+            <p style={{ margin: '0 0 12px', fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.55 }}>
+              已解锁难度、未来新解锁的精灵和通关记录会自动随版本平滑迁移，不会因更新丢失。换手机或清理浏览器前也可复制此备份码保存。
+            </p>
+
+            <div style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
+                当前备份码（已解锁 Lv.{meta.maxUnlockedAscension} · 通关 {meta.totalWins} 次）
+              </div>
+              <textarea
+                readOnly
+                value={backupCode}
+                rows={2}
+                className="backup-textarea"
+                onFocus={(e) => e.target.select()}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ marginTop: 6, width: '100%' }}
+                onClick={handleCopyCode}
+              >
+                <Copy size={14} /> 一键复制备份码
+              </button>
+            </div>
+
+            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
+                从备份码恢复（自动与当前进度合并，绝不回退）
+              </div>
+              <textarea
+                value={importInput}
+                onChange={(e) => setImportInput(e.target.value)}
+                placeholder="在此粘贴 POKESPIRE:... 备份码"
+                rows={2}
+                className="backup-textarea"
+              />
+              <button
+                type="button"
+                className="btn btn-gold"
+                style={{ marginTop: 6, width: '100%' }}
+                onClick={handleRestore}
+              >
+                合并恢复永久进度
+              </button>
+            </div>
+
+            {backupMsg && (
+              <div
+                style={{
+                  marginTop: 10,
+                  fontSize: 12,
+                  color: backupMsg.startsWith('✅') ? '#86efac' : '#fca5a5',
+                }}
+              >
+                {backupMsg}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </main>
   );
 };
