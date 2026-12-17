@@ -60,6 +60,18 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const [backupOpen, setBackupOpen] = useState(false);
   const [importInput, setImportInput] = useState('');
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const STARTERS_PER_PAGE = 6;
+  const totalStarterPages = Math.max(1, Math.ceil(STARTER_ORDER.length / STARTERS_PER_PAGE));
+  const selectedStarterIdx = STARTER_ORDER.indexOf(
+    selectedStarter as (typeof STARTER_ORDER)[number]
+  );
+  const [starterPage, setStarterPage] = useState<number>(() =>
+    selectedStarterIdx >= 0 ? Math.floor(selectedStarterIdx / STARTERS_PER_PAGE) : 0
+  );
+  const pageStarters = STARTER_ORDER.slice(
+    starterPage * STARTERS_PER_PAGE,
+    starterPage * STARTERS_PER_PAGE + STARTERS_PER_PAGE
+  );
 
   const mewtwoModeUnlocked = meta.redDefeated || meta.clearedAscensions.includes(5);
   const effectiveAscension = selectedMewtwoMode ? 5 : selectedAscension;
@@ -112,6 +124,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               name={heroStage.name}
               size={138}
               isTerastal={heroStage.isTerastal}
+              terastalType={heroStage.terastalType}
             />
           </div>
         </div>
@@ -140,9 +153,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
         </div>
 
-        {/* Starter Selection (4 Starters + Unlockable Mewtwo) */}
+        {/* Starter Selection (Paginated: 6 Starters per page) */}
         <div className="starter-picker" role="radiogroup" aria-label="选择初始宝可梦">
-          {STARTER_ORDER.map((id) => {
+          {pageStarters.map((id) => {
             const line = getPokemonLine(id);
             const st0 = line.stages[0];
             const active = selectedStarter === id;
@@ -171,6 +184,41 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             );
           })}
         </div>
+
+        {totalStarterPages > 1 && (
+          <div className="starter-pagination" aria-label="宝可梦翻页">
+            <button
+              type="button"
+              className="btn btn-compact"
+              disabled={starterPage <= 0}
+              onClick={() => setStarterPage((p) => Math.max(0, p - 1))}
+            >
+              <ChevronLeft size={15} /> 上一页
+            </button>
+            <div className="starter-page-dots">
+              {Array.from({ length: totalStarterPages }).map((_, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  className={`starter-page-dot ${idx === starterPage ? 'active' : ''}`}
+                  onClick={() => setStarterPage(idx)}
+                  aria-label={`第 ${idx + 1} 页`}
+                />
+              ))}
+              <span className="starter-page-label">
+                第 {starterPage + 1} / {totalStarterPages} 页（共 {STARTER_ORDER.length} 只）
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-compact"
+              disabled={starterPage >= totalStarterPages - 1}
+              onClick={() => setStarterPage((p) => Math.min(totalStarterPages - 1, p + 1))}
+            >
+              下一页 <ChevronRight size={15} />
+            </button>
+          </div>
+        )}
 
         {/* Independent Mewtwo Anomaly Mode Switch */}
         <button
@@ -754,7 +802,9 @@ export const EvolutionScreen: React.FC<EvolutionScreenProps> = ({
           className="title-badge"
           style={
             toStage.isTerastal
-              ? { borderColor: '#34d399', color: '#a7f3d0', background: 'rgba(16, 185, 129, 0.2)' }
+              ? toStage.terastalType === 'fairy'
+                ? { borderColor: '#f472b6', color: '#fbcfe8', background: 'rgba(244, 114, 182, 0.2)' }
+                : { borderColor: '#34d399', color: '#a7f3d0', background: 'rgba(16, 185, 129, 0.2)' }
               : undefined
           }
         >
@@ -804,22 +854,37 @@ export const EvolutionScreen: React.FC<EvolutionScreenProps> = ({
               name={fromStage.name}
               size={110}
               isTerastal={fromStage.isTerastal}
+              terastalType={fromStage.terastalType}
             />
             <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{fromStage.name}</div>
           </div>
-          <ArrowRight size={30} color={toStage.isTerastal ? '#34d399' : '#fb923c'} />
+          <ArrowRight
+            size={30}
+            color={
+              toStage.isTerastal
+                ? toStage.terastalType === 'fairy'
+                  ? '#f472b6'
+                  : '#34d399'
+                : '#fb923c'
+            }
+          />
           <div>
             <PokemonSprite
               dexId={toStage.dexId}
               name={toStage.name}
               size={148}
               isTerastal={toStage.isTerastal}
+              terastalType={toStage.terastalType}
             />
             <div
               style={{
                 fontSize: 16,
                 fontWeight: 800,
-                color: toStage.isTerastal ? '#6ee7b7' : '#fdba74',
+                color: toStage.isTerastal
+                  ? toStage.terastalType === 'fairy'
+                    ? '#fbcfe8'
+                    : '#6ee7b7'
+                  : '#fdba74',
               }}
             >
               {toStage.name}
@@ -930,6 +995,7 @@ export const MewtwoDialogueScreen: React.FC<MewtwoDialogueScreenProps> = ({
                 name={`镜像 · ${stage.name}`}
                 size={126}
                 isTerastal={stage.isTerastal}
+                terastalType={stage.terastalType}
               />
             </div>
           )}

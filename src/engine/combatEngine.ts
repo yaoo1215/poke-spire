@@ -1,5 +1,5 @@
 import { getAscensionInfo } from '../data/ascension';
-import { getCardDef } from '../data/cards';
+import { getCardDef, getMetronomePoolCards } from '../data/cards';
 import { ENEMY_DEFINITIONS, getEnemyDef, TRAINER_ENCOUNTERS } from '../data/enemies';
 import { getPokemonStage } from '../data/pokemon';
 import {
@@ -138,7 +138,58 @@ function countEnemyDebuffTypes(enemy: EnemyInstance): number {
   if ((s.confused ?? 0) > 0) count += 1;
   if ((s.perishCount ?? 0) > 0) count += 1;
   if ((s.suppression ?? 0) > 0) count += 1;
+  if ((s.paralyze ?? 0) > 0) count += 1;
+  if ((s.flinch ?? 0) > 0) count += 1;
   return count;
+}
+
+function applyBlessingToCard(
+  card: CardInstance,
+  stacks: number,
+  stage: ReturnType<typeof getPokemonStage>
+): CardInstance {
+  if (stacks <= 0) return card;
+  return {
+    ...card,
+    blessingStacks: (card.blessingStacks ?? 0) + stacks,
+    blessedDiscountApplied: Boolean(card.blessedDiscountApplied || stage.blessedCostDiscount),
+  };
+}
+
+function applyFlinchToEnemy(
+  enemy: EnemyInstance,
+  popups: FloatingPopup[],
+  log: CombatLogEntry[]
+): void {
+  if (enemy.hp <= 0) return;
+  if ((enemy.statuses.paralyze ?? 0) > 0 && !enemy.statuses.flinchStunnedOnce) {
+    enemy.statuses.flinchStun = 1;
+    enemy.statuses.flinchStunnedOnce = true;
+    popups.push({
+      id: nextEventId(),
+      targetId: enemy.uid,
+      text: '🪽 麻痹畏缩·跳过!',
+      color: '#f472b6',
+    });
+    log.push({
+      id: nextEventId(),
+      text: `🪽 触发「麻痹 × 畏缩」天恩连携！${enemy.name} 将跳过本回合行动！`,
+      tone: 'block',
+    });
+  } else {
+    enemy.statuses.flinch = 1;
+    popups.push({
+      id: nextEventId(),
+      targetId: enemy.uid,
+      text: '🪽 畏缩 (攻减半!)',
+      color: '#f472b6',
+    });
+    log.push({
+      id: nextEventId(),
+      text: `🪽 ${enemy.name} 陷入「畏缩」，本回合攻击伤害减半！`,
+      tone: 'block',
+    });
+  }
 }
 
 function triggerStatusDetonationOnEnemy(
@@ -649,6 +700,12 @@ function createMirrorBossEnemy(run: RunState): EnemyInstance {
       icon: '🐍',
       desc: '每回合受到的第 1 次伤害减半！',
     },
+    togepi: {
+      id: 'torrent_armor',
+      name: '镜像天恩光幕',
+      icon: '🌸',
+      desc: '每回合开始自动生成 10 点妖精护盾',
+    },
   };
 
   const passive = passiveByLine[run.pokemonLineId] ?? passiveByLine.mewtwo;
@@ -713,9 +770,18 @@ function getTrainerIdForNode(nodeType: MapNodeType): string | null {
 }
 
 export function getCardCost(card: CardInstance, _combat?: CombatState | null): number {
-  if (card.combatCostOverride !== undefined) return card.combatCostOverride;
   const def = getCardDef(card.defId);
-  return card.upgraded && def.upgradedCost !== undefined ? def.upgradedCost : def.cost;
+  if (def.unplayable) return -1;
+  const base =
+    card.combatCostOverride !== undefined
+      ? card.combatCostOverride
+      : card.upgraded && def.upgradedCost !== undefined
+        ? def.upgradedCost
+        : def.cost;
+  if ((card.blessingStacks ?? 0) > 0 && card.blessedDiscountApplied) {
+    return Math.max(0, base - 1);
+  }
+  return base;
 }
 
 export function getCardValues(card: CardInstance) {
@@ -780,6 +846,12 @@ export function computeCardDamage(
     dmg += combat.playerStatuses.strength + stage.allAttackFlatBonus;
   }
 
+  // 天恩「✨ 恩赐」攻击牌加成（每层 +4；魔法闪耀双倍 +8）
+  const blessingStacks = card.blessingStacks ?? 0;
+  if (blessingStacks > 0) {
+    dmg += blessingStacks * (vals.doubleBlessingDamage ? 8 : 4);
+  }
+
   if (vals.bonusPerExhaust) {
     const rawBonus = combat.exhaustPile.length * vals.bonusPerExhaust;
     dmg +=
@@ -838,6 +910,10 @@ export function computeCardDamage(
   }
 
   if (def.element === 'psychic' && run.items.includes('twisted_spoon')) {
+    dmg += 2;
+  }
+
+  if (def.element === 'fairy' && run.items.includes('fairy_feather')) {
     dmg += 2;
   }
 
@@ -910,6 +986,10 @@ export function computeCardDamage(
     dmg *= 2;
   }
 
+  if (vals.doubleDmgIfBlessedAtLeast && (card.blessingStacks ?? 0) >= vals.doubleDmgIfBlessedAtLeast) {
+    dmg *= 2;
+  }
+
   if ((combat.playerStatuses.nextAttackBonusPct ?? 0) > 0) {
     dmg = Math.floor(dmg * (1 + (combat.playerStatuses.nextAttackBonusPct ?? 0) / 100));
   }
@@ -944,6 +1024,12 @@ export function computeEnemyIntentDamage(
   }
   if (enemy.statuses.weak > 0) {
     dmg = Math.floor(dmg * 0.75);
+  }
+  if ((enemy.statuses.paralyze ?? 0) > 0) {
+    dmg = Math.floor(dmg * 0.8);
+  }
+  if ((enemy.statuses.flinch ?? 0) > 0) {
+    dmg = Math.floor(dmg * 0.5);
   }
   if (playerStatuses.vulnerable > 0) {
     dmg = Math.floor(dmg * 1.5);
@@ -1256,7 +1342,8 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     playerStatuses.waterPressure += 1;
   }
 
-  const startBlock = run.items.includes('dragon_fang') ? 6 : 0;
+  const startBlock =
+    (run.items.includes('dragon_fang') ? 6 : 0) + (run.items.includes('fairy_feather') ? 6 : 0);
 
   let enemies: EnemyInstance[] = [];
   let relayQueue: string[] = [];
@@ -1328,10 +1415,29 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     (run.items.includes('quick_claw') ? 7 : 5) +
     (stage.turnStartExtraDraw ?? 0) +
     reaperStartBonus;
-  const shuffledDeck = shuffle(run.deck.map((c) => ({ ...c })));
+  const shuffledDeck = shuffle(run.deck.map((c) => ({ ...c, blessingStacks: 0, blessedDiscountApplied: false })));
   const drawn = drawCards(shuffledDeck, [], [], initialDrawCount);
   const popups: FloatingPopup[] = [];
   let psyPowerGainedThisTurn = false;
+
+  // 太晶波克基斯：第 1 回合开局随机让 2 张起始手牌自带 1 层「✨ 恩赐」！
+  if ((stage.startRandomBlessedCards ?? 0) > 0 && drawn.hand.length > 0) {
+    const eligibleIdx = drawn.hand
+      .map((c, idx) => (getCardDef(c.defId).cardType !== 'status' ? idx : -1))
+      .filter((idx) => idx !== -1);
+    const chosenIdx = pickRandomDistinct(eligibleIdx, stage.startRandomBlessedCards!);
+    for (const idx of chosenIdx) {
+      drawn.hand[idx] = applyBlessingToCard(drawn.hand[idx], 1, stage);
+    }
+    if (chosenIdx.length > 0) {
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: `✨ 太晶天恩 ${chosenIdx.length}牌赐福!`,
+        color: '#f472b6',
+      });
+    }
+  }
 
   if ((stage.turnStartPsyPower ?? 0) > 0) {
     const gp = gainPsyPower(
@@ -1436,6 +1542,8 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     reversedStrengthGained: 0,
     energyReversalUsedThisTurn: false,
     reversalDrawTriggeredThisTurn: false,
+    playedBlessedCardThisTurn: false,
+    lastPlayedCardThisTurn: null,
     cardsPlayedThisTurn: 0,
     focusSashUsed: false,
     sitrusUsed: false,
@@ -1463,6 +1571,7 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     pendingSolarBeam: null,
     pendingPhantomStrike: null,
     pendingScry: null,
+    pendingRetain: null,
   };
 }
 
@@ -1847,25 +1956,40 @@ function applyPostVictoryHeals(
 export function playCardInCombat(
   run: RunState,
   cardUid: string,
-  targetEnemyUid?: string
+  targetEnemyUid?: string,
+  virtualCast?: {
+    card: CardInstance;
+    sourceLabel: string;
+    metronomeBonusDmg?: number;
+  }
 ): RunState {
   const combat = run.combat;
-  if (!combat || combat.phase !== 'player_turn' || combat.pendingScry) return run;
+  if (!combat || combat.phase !== 'player_turn' || combat.pendingRetain) return run;
+  if (!virtualCast && combat.pendingScry) return run;
 
-  const cardIdx = combat.hand.findIndex((c) => c.uid === cardUid);
-  if (cardIdx === -1) return run;
-
-  const card = combat.hand[cardIdx];
+  let card: CardInstance;
+  if (virtualCast) {
+    card = virtualCast.card;
+  } else {
+    const cardIdx = combat.hand.findIndex((c) => c.uid === cardUid);
+    if (cardIdx === -1) return run;
+    card = combat.hand[cardIdx];
+  }
   const def = getCardDef(card.defId);
   if (def.unplayable) return run;
 
   const vals = getCardValues(card);
-  const cost = getCardCost(card, combat);
+  const cost = virtualCast ? 0 : getCardCost(card, combat);
 
-  if (combat.energy < cost) return run;
+  if (!virtualCast && combat.energy < cost) return run;
 
   // 灵魂吞噬等需消耗其他手牌的技能：若手中没有其他牌则不可打出
-  if (vals.exhaustLeftmostFromHand && combat.hand.length <= 1) {
+  if (vals.exhaustLeftmostFromHand && combat.hand.length <= (virtualCast ? 0 : 1)) {
+    return run;
+  }
+
+  // 再来一次：若本回合尚未打出过其他牌则不可打出
+  if (vals.encoreLastCard && !combat.lastPlayedCardThisTurn) {
     return run;
   }
 
@@ -1879,6 +2003,7 @@ export function playCardInCombat(
   }
 
   const stage = getPokemonStage(run.pokemonLineId, run.stageIndex);
+  const cardBlessingStacks = card.blessingStacks ?? 0;
   let nextHp = run.hp;
   let energy = combat.energy - cost;
   let playerBlock = combat.playerBlock;
@@ -1889,7 +2014,7 @@ export function playCardInCombat(
     statuses: { ...e.statuses },
     moveCooldowns: { ...(e.moveCooldowns ?? {}) },
   }));
-  let hand = combat.hand.filter((c) => c.uid !== cardUid);
+  let hand = virtualCast ? [...combat.hand] : combat.hand.filter((c) => c.uid !== cardUid);
   let drawPile = [...combat.drawPile];
   let discardPile = [...combat.discardPile];
   const exhaustPile = [...combat.exhaustPile];
@@ -1897,6 +2022,20 @@ export function playCardInCombat(
   const log = [...combat.log];
   const popups: FloatingPopup[] = [];
   const hitEnemyUids: string[] = [];
+
+  if (virtualCast) {
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: `☝️ ${virtualCast.sourceLabel} → ${def.name}${card.upgraded ? '+' : ''}!`,
+      color: '#f472b6',
+    });
+    log.push({
+      id: nextEventId(),
+      text: `☝️「${virtualCast.sourceLabel}」发动：随机释放了「${def.name}${card.upgraded ? '+' : ''}」！`,
+      tone: 'system',
+    });
+  }
 
   const wasFireAlreadyPlayed = combat.playedFireThisTurn;
   const wasSkillAlreadyPlayed = combat.playedSkillThisTurn;
@@ -1909,15 +2048,18 @@ export function playCardInCombat(
   let reversedStrengthGained = combat.reversedStrengthGained ?? 0;
   let energyReversalUsedThisTurn = Boolean(combat.energyReversalUsedThisTurn);
   let reversalDrawTriggeredThisTurn = Boolean(combat.reversalDrawTriggeredThisTurn);
+  let playedBlessedCardThisTurn = Boolean(combat.playedBlessedCardThisTurn);
   let extraDrawFromExhaust = 0;
   let extraDrawFromPsy = 0;
   let extraDrawFromReversal = 0;
+  let extraDrawFromBlessing = 0;
   const cardsPlayedBefore = combat.cardsPlayedThisTurn;
-  const nextCardsPlayed = cardsPlayedBefore + 1;
+  const nextCardsPlayed = virtualCast ? cardsPlayedBefore : cardsPlayedBefore + 1;
+  const prevLastPlayedCard = combat.lastPlayedCardThisTurn ?? null;
 
   let pendingSolarBeam = combat.pendingSolarBeam;
   let pendingPhantomStrike = combat.pendingPhantomStrike ?? null;
-  let pendingScry: CombatState['pendingScry'] = null;
+  let pendingScry: CombatState['pendingScry'] = combat.pendingScry ?? null;
   const anyEnemySleeping = enemies.some((e) => e.hp > 0 && e.statuses.sleep > 0);
   const targetSleepingBeforePlay = Boolean(
     resolvedTargetUid &&
@@ -1936,16 +2078,17 @@ export function playCardInCombat(
     });
   }
 
-  // 2. Direct Heal (Roost / Synthesis / Dream Eater)
+  // 2. Direct Heal (Roost / Synthesis / Dream Eater / Draining Kiss / Wish)
   if (vals.heal) {
     const baseHeal = vals.sleepBonusDouble && targetSleepingBeforePlay ? vals.heal * 2 : vals.heal;
+    const blessingHealBonus = cardBlessingStacks * 2;
     const bonusHeal =
       (def.element === 'grass' || def.element === 'poison') &&
       run.items.includes('miracle_seed')
         ? 1
         : 0;
     const hRes = applyPlayerHeal(
-      baseHeal + bonusHeal,
+      baseHeal + blessingHealBonus + bonusHeal,
       nextHp,
       run.maxHp,
       playerBlock,
@@ -1962,7 +2105,7 @@ export function playCardInCombat(
 
   // 3. Block gain & Double Block (Iron Defense)
   if (vals.block) {
-    let gain = vals.block;
+    let gain = vals.block + cardBlessingStacks * 4;
     if (vals.bonusBlockIfTargetBurned && enemies.some((e) => e.hp > 0 && e.statuses.burn > 0)) {
       gain += vals.bonusBlockIfTargetBurned;
     }
@@ -2409,6 +2552,80 @@ export function playCardInCombat(
       tone: 'system',
     });
   }
+  if (vals.retainBlockPerCard) {
+    playerStatuses.sacredVeilBlock =
+      (playerStatuses.sacredVeilBlock ?? 0) + vals.retainBlockPerCard;
+    playerStatuses.sacredVeilWeak =
+      (playerStatuses.sacredVeilWeak ?? 0) + (vals.retainWeakPerCard ?? 1);
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: `🌟 神圣光幕 +${vals.retainBlockPerCard}盾/留牌`,
+      color: '#f472b6',
+    });
+  }
+  if (vals.firstBlessedDrawEnergy) {
+    playerStatuses.luckyChant = (playerStatuses.luckyChant ?? 0) + 1;
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: '🍀 幸运咒语激活!',
+      color: '#f472b6',
+    });
+  }
+  if (vals.blessAllOtherHand && hand.length > 0) {
+    let blessedCount = 0;
+    hand = hand.map((hCard) => {
+      if (getCardDef(hCard.defId).cardType === 'status') return hCard;
+      blessedCount += 1;
+      return applyBlessingToCard(hCard, vals.blessAllOtherHand!, stage);
+    });
+    if (blessedCount > 0) {
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: `🙏 ${blessedCount}张手牌获恩赐!`,
+        color: '#f472b6',
+      });
+      log.push({
+        id: nextEventId(),
+        text: `🙏「${def.name}」为手中其余 ${blessedCount} 张牌施加了 1 层「✨ 恩赐」！`,
+        tone: 'system',
+      });
+    }
+  }
+  if (vals.cleanseAndDrawIfBlessed && cardBlessingStacks > 0) {
+    playerStatuses.weak = 0;
+    playerStatuses.vulnerable = 0;
+    extraDrawFromBlessing += 1;
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: '🛡️ 恩赐净化 +1牌!',
+      color: '#f472b6',
+    });
+  }
+  if (vals.drawAndEnergyIfBlessed && cardBlessingStacks > 0) {
+    energy += 1;
+    extraDrawFromBlessing += 1;
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: '⚡ 恩赐神速 +1费+1牌!',
+      color: '#facc15',
+    });
+  }
+  if (cardBlessingStacks > 0 && (playerStatuses.luckyChant ?? 0) > 0 && !playedBlessedCardThisTurn) {
+    playedBlessedCardThisTurn = true;
+    energy += playerStatuses.luckyChant;
+    extraDrawFromBlessing += playerStatuses.luckyChant;
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: `🍀 幸运咒语 +${playerStatuses.luckyChant}费+${playerStatuses.luckyChant}牌`,
+      color: '#f472b6',
+    });
+  }
 
   // Delayed Phantom Force strike (NOT interrupted by attacks!)
   if (vals.delayedPhantomDmg && resolvedTargetUid) {
@@ -2504,6 +2721,14 @@ export function playCardInCombat(
     log.push({
       id: nextEventId(),
       text: `「${def.name}」触发连击效果：追加 1 次攻击！`,
+      tone: 'system',
+    });
+  }
+  if (vals.bonusHitIfBlessed && cardBlessingStacks > 0) {
+    hits += 1;
+    log.push({
+      id: nextEventId(),
+      text: `✨「${def.name}」触发天恩连击：追加 1 次攻击！`,
       tone: 'system',
     });
   }
@@ -2653,7 +2878,9 @@ export function playCardInCombat(
       hitEnemyUids.push(enemies[idx].uid);
       for (let h = 0; h < hits; h++) {
         if (enemies[idx].hp <= 0) break;
-        const dmg = computeCardDamage(runForDmg, combatForDmg, card, enemies[idx]);
+        const dmg =
+          computeCardDamage(runForDmg, combatForDmg, card, enemies[idx]) +
+          (virtualCast?.metronomeBonusDmg ?? 0);
         const res = dealDamageToEnemy(enemies[idx], dmg, popups, log, {
           isDirectAttack: true,
           ignoreBlock: Boolean(vals.ignoreEnemyBlock),
@@ -2900,6 +3127,26 @@ export function playCardInCombat(
           text: `👁️ 替身连携 +${vals.bonusVulnIfSubstitute} 易伤`,
           color: '#10b981',
         });
+      }
+      if (vals.paralyzeTurns) {
+        enemies[idx].statuses.paralyze = Math.max(
+          enemies[idx].statuses.paralyze ?? 0,
+          vals.paralyzeTurns
+        );
+        popups.push({
+          id: nextEventId(),
+          targetId: enemies[idx].uid,
+          text: `⚡ 麻痹(${enemies[idx].statuses.paralyze}回合)`,
+          color: '#facc15',
+        });
+        log.push({
+          id: nextEventId(),
+          text: `⚡ ${enemies[idx].name} 陷入「麻痹」（${enemies[idx].statuses.paralyze} 回合，攻击 -20%，配合畏缩可跳过行动）！`,
+          tone: 'system',
+        });
+      }
+      if (vals.flinch || (vals.flinchIfBlessed && cardBlessingStacks > 0)) {
+        applyFlinchToEnemy(enemies[idx], popups, log);
       }
       if (vals.burnTriggerTimes) {
         const burnStacks = enemies[idx].statuses.burn;
@@ -3180,27 +3427,35 @@ export function playCardInCombat(
     });
   }
 
-  if (def.exhaust || def.cardType === 'power') {
-    const exRes = exhaustCardsWithHooks(
-      [card],
-      exhaustPile,
-      enemies,
-      playerBlock,
-      playerStatuses,
-      stage,
-      run.items,
-      exhaustedThisTurn,
-      true,
-      popups,
-      log,
-      hitEnemyUids
-    );
-    playerBlock = exRes.playerBlock;
-    enemies = exRes.enemies;
-    exhaustedThisTurn = exRes.exhaustedThisTurn;
-    extraDrawFromExhaust += exRes.bonusDraws;
-  } else {
-    discardPile.push(card);
+  // 虚拟施放（挥指/再来一次）不进弃牌堆/消耗堆；真实打出的牌重置恩赐后进入弃牌/消耗堆
+  const cleanedPlayedCard: CardInstance = {
+    ...card,
+    blessingStacks: 0,
+    blessedDiscountApplied: false,
+  };
+  if (!virtualCast) {
+    if (def.exhaust || def.cardType === 'power') {
+      const exRes = exhaustCardsWithHooks(
+        [cleanedPlayedCard],
+        exhaustPile,
+        enemies,
+        playerBlock,
+        playerStatuses,
+        stage,
+        run.items,
+        exhaustedThisTurn,
+        true,
+        popups,
+        log,
+        hitEnemyUids
+      );
+      playerBlock = exRes.playerBlock;
+      enemies = exRes.enemies;
+      exhaustedThisTurn = exRes.exhaustedThisTurn;
+      extraDrawFromExhaust += exRes.bonusDraws;
+    } else {
+      discardPile.push(cleanedPlayedCard);
+    }
   }
 
   // Activate Nether Gate power AFTER the power card itself finishes so it doesn't trigger on itself
@@ -3214,7 +3469,8 @@ export function playCardInCombat(
     });
   }
 
-  cardsToDraw += extraDrawFromExhaust + extraDrawFromPsy + extraDrawFromReversal;
+  cardsToDraw +=
+    extraDrawFromExhaust + extraDrawFromPsy + extraDrawFromReversal + extraDrawFromBlessing;
 
   // 菊子·耿鬼【诅咒之躯】& Mega 超梦 Y【精神支配】：每当你打出 3 张牌，塞入污染牌！
   for (let i = 0; i < enemies.length; i++) {
@@ -3327,12 +3583,17 @@ export function playCardInCombat(
     nextHp = applyPostVictoryHeals(run, nextHp, log);
   }
 
-  return {
+  const nextLastPlayedCard =
+    virtualCast || def.id === 'encore_card'
+      ? prevLastPlayedCard
+      : { defId: card.defId, upgraded: card.upgraded };
+
+  let resultRun: RunState = {
     ...run,
     hp: nextHp,
     stats: {
       ...run.stats,
-      cardsPlayed: run.stats.cardsPlayed + 1,
+      cardsPlayed: run.stats.cardsPlayed + (virtualCast ? 0 : 1),
       enemiesDefeated: run.stats.enemiesDefeated + newlyDefeated,
       elitesDefeated: run.stats.elitesDefeated + (allDead && combat.isEliteFight ? 1 : 0),
     },
@@ -3360,11 +3621,13 @@ export function playCardInCombat(
       reversedStrengthGained,
       energyReversalUsedThisTurn,
       reversalDrawTriggeredThisTurn,
+      playedBlessedCardThisTurn,
+      lastPlayedCardThisTurn: nextLastPlayedCard,
       cardsPlayedThisTurn: nextCardsPlayed,
       sitrusUsed,
       phase: nextPhase,
       log: log.slice(-20),
-      popups,
+      popups: virtualCast ? [...combat.popups, ...popups] : popups,
       relayQueue: relayRes.relayQueue,
       relayDefeated: relayRes.relayDefeated,
       relayBanner: relayRes.relayBanner,
@@ -3373,12 +3636,54 @@ export function playCardInCombat(
         def.cardType === 'attack' && !vals.delayedSolarBeamDmg && !vals.delayedPhantomDmg
           ? 'attack'
           : 'idle',
-      hitEnemyUids,
+      hitEnemyUids: virtualCast ? [...combat.hitEnemyUids, ...hitEnemyUids] : hitEnemyUids,
       pendingSolarBeam,
       pendingPhantomStrike,
       pendingScry,
     },
   };
+
+  // 挥指 / 命运挥指：纯全随机释放全技能池招式（支持幸运蛋 +4 攻击伤害与天恩加成）！
+  if (!allDead && vals.metronomeCasts && vals.metronomeCasts > 0) {
+    const totalCasts =
+      vals.metronomeCasts +
+      (cardBlessingStacks > 0 && vals.metronomeBonusCastIfBlessed
+        ? vals.metronomeBonusCastIfBlessed
+        : 0);
+    const highRarity = Boolean(cardBlessingStacks > 0 && vals.metronomeHighRarityIfBlessed);
+    const metroPool = getMetronomePoolCards(highRarity);
+    if (metroPool.length > 0) {
+      for (let c = 0; c < totalCasts; c++) {
+        if (!resultRun.combat || resultRun.combat.phase !== 'player_turn') break;
+        const pickedDef = metroPool[Math.floor(Math.random() * metroPool.length)];
+        const vCard: CardInstance = {
+          uid: nextUid('metro'),
+          defId: pickedDef.id,
+          upgraded: Boolean(vals.metronomeUpgraded),
+        };
+        resultRun = playCardInCombat(resultRun, vCard.uid, resolvedTargetUid, {
+          card: vCard,
+          sourceLabel: `${def.name}${card.upgraded ? '+' : ''}`,
+          metronomeBonusDmg: resultRun.items.includes('lucky_egg') ? 4 : 0,
+        });
+      }
+    }
+  }
+
+  // 再来一次：复制并施放本回合打出的上一张牌！
+  if (!allDead && vals.encoreLastCard && prevLastPlayedCard && prevLastPlayedCard.defId !== 'encore_card') {
+    const vCard: CardInstance = {
+      uid: nextUid('encore'),
+      defId: prevLastPlayedCard.defId,
+      upgraded: prevLastPlayedCard.upgraded,
+    };
+    resultRun = playCardInCombat(resultRun, vCard.uid, resolvedTargetUid, {
+      card: vCard,
+      sourceLabel: `${def.name}${card.upgraded ? '+' : ''}`,
+    });
+  }
+
+  return resultRun;
 }
 
 export function resolveScryInCombat(run: RunState, discardUids: string[]): RunState {
@@ -3526,7 +3831,59 @@ export function resolveScryInCombat(run: RunState, discardUids: string[]): RunSt
 
 export function endPlayerTurn(run: RunState): RunState {
   const combat = run.combat;
-  if (!combat || combat.phase !== 'player_turn' || combat.pendingScry) return run;
+  if (!combat || combat.phase !== 'player_turn' || combat.pendingScry || combat.pendingRetain) {
+    return run;
+  }
+
+  const stage = getPokemonStage(run.pokemonLineId, run.stageIndex);
+  const retainLimit = (stage.retainLimit ?? 0) + (run.items.includes('baton_pass') ? 1 : 0);
+  const eligibleUids = combat.hand
+    .filter((c) => getCardDef(c.defId).cardType !== 'status')
+    .map((c) => c.uid);
+
+  if (retainLimit > 0 && eligibleUids.length > 0) {
+    return {
+      ...run,
+      combat: {
+        ...combat,
+        selectedCardUid: null,
+        pendingRetain: {
+          maxCount: Math.min(retainLimit, eligibleUids.length),
+          eligibleUids,
+          grantsBlessing: stage.retainBlessingStacks ?? 0,
+        },
+      },
+    };
+  }
+
+  return finalizeEndPlayerTurn(run, []);
+}
+
+export function resolveRetainAndEndTurn(run: RunState, retainedUids: string[]): RunState {
+  const combat = run.combat;
+  if (!combat || !combat.pendingRetain) return run;
+
+  const eligibleSet = new Set(combat.pendingRetain.eligibleUids);
+  const validUids = Array.from(new Set(retainedUids.filter((u) => eligibleSet.has(u)))).slice(
+    0,
+    combat.pendingRetain.maxCount
+  );
+
+  return finalizeEndPlayerTurn(
+    {
+      ...run,
+      combat: {
+        ...combat,
+        pendingRetain: null,
+      },
+    },
+    validUids
+  );
+}
+
+function finalizeEndPlayerTurn(run: RunState, retainedUids: string[]): RunState {
+  const combat = run.combat;
+  if (!combat || combat.phase !== 'player_turn') return run;
 
   const stage = getPokemonStage(run.pokemonLineId, run.stageIndex);
   let nextHp = run.hp;
@@ -3550,8 +3907,100 @@ export function endPlayerTurn(run: RunState): RunState {
   const popups: FloatingPopup[] = [];
   const hitEnemyUids: string[] = [];
 
-  // Resolve end-of-turn hand effects (Frostbite damage, Nightmare ethereal exhaust)
+  const retainSet = new Set(retainedUids);
+  const retainedCards: CardInstance[] = [];
+  const discardedHandCards: CardInstance[] = [];
+
   for (const hCard of combat.hand) {
+    if (retainSet.has(hCard.uid) && getCardDef(hCard.defId).cardType !== 'status') {
+      const blessedCard =
+        (stage.retainBlessingStacks ?? 0) > 0
+          ? applyBlessingToCard(hCard, stage.retainBlessingStacks!, stage)
+          : hCard;
+      retainedCards.push(blessedCard);
+    } else {
+      discardedHandCards.push(hCard);
+    }
+  }
+
+  // Resolve Retain bonuses: Blessing, Lucky Egg heal, Wish end-turn heal, Sacred Veil block + weak!
+  if (retainedCards.length > 0) {
+    const names = retainedCards.map((c) => getCardDef(c.defId).name).join('、');
+    const grantsBless = (stage.retainBlessingStacks ?? 0) > 0;
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: grantsBless
+        ? `✨ 天恩保留 ${retainedCards.length}牌 (+${stage.retainBlessingStacks}恩赐)`
+        : `🥢 接力保留 ${retainedCards.length}牌`,
+      color: '#f472b6',
+    });
+    log.push({
+      id: nextEventId(),
+      text: grantsBless
+        ? `✨【${stage.abilityName}】保留了「${names}」，各自获得 ${stage.retainBlessingStacks} 层「✨ 恩赐」！`
+        : `🥢 保留了手牌「${names}」至下回合。`,
+      tone: 'block',
+    });
+
+    for (const rCard of retainedCards) {
+      const rVals = getCardValues(rCard);
+      if (rVals.retainEndTurnHeal) {
+        const hRes = applyPlayerHeal(
+          rVals.retainEndTurnHeal,
+          nextHp,
+          run.maxHp,
+          playerBlock,
+          enemies,
+          stage,
+          popups,
+          log,
+          hitEnemyUids
+        );
+        nextHp = hRes.hp;
+        playerBlock = hRes.playerBlock;
+        enemies = hRes.enemies;
+        log.push({
+          id: nextEventId(),
+          text: `🌠 保留中的「许愿」发光，自动回复了 ${rVals.retainEndTurnHeal} 点生命！`,
+          tone: 'heal',
+        });
+      }
+      if (grantsBless && run.items.includes('lucky_egg')) {
+        const hRes = applyPlayerHeal(
+          2,
+          nextHp,
+          run.maxHp,
+          playerBlock,
+          enemies,
+          stage,
+          popups,
+          log,
+          hitEnemyUids
+        );
+        nextHp = hRes.hp;
+        playerBlock = hRes.playerBlock;
+        enemies = hRes.enemies;
+      }
+      if ((playerStatuses.sacredVeilBlock ?? 0) > 0) {
+        playerBlock += playerStatuses.sacredVeilBlock;
+        popups.push({
+          id: nextEventId(),
+          targetId: 'player',
+          text: `🌟 +${playerStatuses.sacredVeilBlock} 光幕盾`,
+          color: '#f472b6',
+        });
+        const alive = enemies.filter((e) => e.hp > 0);
+        if (alive.length > 0 && (playerStatuses.sacredVeilWeak ?? 0) > 0) {
+          const target = alive[Math.floor(Math.random() * alive.length)];
+          target.statuses.weak += playerStatuses.sacredVeilWeak;
+        }
+      }
+    }
+  }
+
+  // Resolve end-of-turn hand effects on NON-retained cards (Frostbite damage, Nightmare ethereal exhaust)
+  for (const hCard of discardedHandCards) {
     const hDef = getCardDef(hCard.defId);
     const hVals = getCardValues(hCard);
 
@@ -3630,7 +4079,7 @@ export function endPlayerTurn(run: RunState): RunState {
         tone: 'system',
       });
     } else {
-      discardPile.push(hCard);
+      discardPile.push({ ...hCard, blessingStacks: 0, blessedDiscountApplied: false });
     }
   }
 
@@ -3723,7 +4172,7 @@ export function endPlayerTurn(run: RunState): RunState {
     }
     const move = enemy.currentMove;
 
-    // 1. Check Frozen / Sleep / Dominion Stun before enemy acts!
+    // 1. Check Frozen / Sleep / Dominion Stun / Flinch Stun before enemy acts!
     let justThawedThisTurn = false;
     if ((enemy.statuses.dominionStun ?? 0) > 0) {
       enemy.statuses.dominionStun = Math.max(0, (enemy.statuses.dominionStun ?? 0) - 1);
@@ -3736,6 +4185,19 @@ export function endPlayerTurn(run: RunState): RunState {
       log.push({
         id: nextEventId(),
         text: `👑 ${enemy.name} 受到「绝对支配」压制，跳过了本回合行动！`,
+        tone: 'block',
+      });
+    } else if ((enemy.statuses.flinchStun ?? 0) > 0) {
+      enemy.statuses.flinchStun = 0;
+      popups.push({
+        id: nextEventId(),
+        targetId: enemy.uid,
+        text: '🪽 畏缩·无法行动!',
+        color: '#f472b6',
+      });
+      log.push({
+        id: nextEventId(),
+        text: `🪽 ${enemy.name} 陷入「麻痹 × 畏缩」，跳过了本回合行动！`,
         tone: 'block',
       });
     } else if (enemy.statuses.frozen > 0) {
@@ -4215,6 +4677,9 @@ export function endPlayerTurn(run: RunState): RunState {
 
     if (enemy.statuses.weak > 0) enemy.statuses.weak -= 1;
     if (enemy.statuses.vulnerable > 0) enemy.statuses.vulnerable -= 1;
+    if ((enemy.statuses.paralyze ?? 0) > 0) enemy.statuses.paralyze -= 1;
+    enemy.statuses.flinch = 0;
+    enemy.statuses.flinchStun = 0;
     enemy.statuses.suppression = 0;
     enemy.statuses.hitPenalty = 0;
     if (!justThawedThisTurn && (enemy.statuses.freezeImmune ?? 0) > 0) {
@@ -4733,7 +5198,7 @@ export function endPlayerTurn(run: RunState): RunState {
     5 + playerStatuses.tailwindDraw + (stage.turnStartExtraDraw ?? 0) + extraDrawFromReaper;
   let nextDrawPile = drawPile;
   let nextDiscardPile = discardPile;
-  let nextHand: CardInstance[] = [];
+  let nextHand: CardInstance[] = [...retainedCards];
   let nextPendingScry: CombatState['pendingScry'] = null;
 
   if ((playerStatuses.autoScryPerTurn ?? 0) > 0) {
@@ -4750,7 +5215,7 @@ export function endPlayerTurn(run: RunState): RunState {
     nextDiscardPile = scryRes.discardPile;
     nextPendingScry = scryRes.pendingScry;
     if (!nextPendingScry) {
-      const drawn = drawCards(nextDrawPile, nextDiscardPile, [], drawCount);
+      const drawn = drawCards(nextDrawPile, nextDiscardPile, retainedCards, drawCount);
       nextDrawPile = drawn.drawPile;
       nextDiscardPile = drawn.discardPile;
       nextHand = drawn.hand;
@@ -4760,7 +5225,7 @@ export function endPlayerTurn(run: RunState): RunState {
       nextDiscardPile = mr.discardPile;
     }
   } else {
-    const drawn = drawCards(nextDrawPile, nextDiscardPile, [], drawCount);
+    const drawn = drawCards(nextDrawPile, nextDiscardPile, retainedCards, drawCount);
     nextDrawPile = drawn.drawPile;
     nextDiscardPile = drawn.discardPile;
     nextHand = drawn.hand;
@@ -4801,6 +5266,8 @@ export function endPlayerTurn(run: RunState): RunState {
       contraryCooldown: nextContraryCooldown,
       energyReversalUsedThisTurn: false,
       reversalDrawTriggeredThisTurn: false,
+      playedBlessedCardThisTurn: false,
+      lastPlayedCardThisTurn: null,
       cardsPlayedThisTurn: 0,
       focusSashUsed,
       sitrusUsed,
@@ -4816,6 +5283,7 @@ export function endPlayerTurn(run: RunState): RunState {
       pendingSolarBeam: null,
       pendingPhantomStrike: null,
       pendingScry: nextPendingScry,
+      pendingRetain: null,
     },
   };
 }

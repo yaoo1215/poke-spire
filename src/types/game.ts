@@ -11,6 +11,7 @@ export type PokemonType =
   | 'rock'
   | 'ghost'
   | 'psychic'
+  | 'fairy'
   | 'status';
 
 export type CardType = 'attack' | 'skill' | 'power' | 'status';
@@ -50,7 +51,10 @@ export type ArchetypeTag =
   | '威压'
   | '逆转'
   | '替身'
-  | '绞杀';
+  | '绞杀'
+  | '恩赐'
+  | '畏缩'
+  | '挥指';
 
 export interface CardValues {
   damage?: number;
@@ -166,6 +170,25 @@ export interface CardValues {
   bonusVulnIfSubstitute?: number;
   executeBelowPct?: number;
   executeBossCap?: number;
+  // Fairy / Togepi-Togekiss (Retain / Serene Grace / Flinch / Metronome) mechanics
+  retainEndTurnHeal?: number;
+  doubleBlessingDamage?: boolean;
+  doubleDmgIfBlessedAtLeast?: number;
+  paralyzeTurns?: number;
+  flinch?: boolean;
+  flinchIfBlessed?: boolean;
+  cleanseAndDrawIfBlessed?: boolean;
+  bonusHitIfBlessed?: boolean;
+  retainBlockPerCard?: number;
+  retainWeakPerCard?: number;
+  metronomeCasts?: number;
+  metronomeUpgraded?: boolean;
+  metronomeHighRarityIfBlessed?: boolean;
+  metronomeBonusCastIfBlessed?: number;
+  drawAndEnergyIfBlessed?: boolean;
+  encoreLastCard?: boolean;
+  blessAllOtherHand?: number;
+  firstBlessedDrawEnergy?: boolean;
 }
 
 export interface CardDefinition {
@@ -194,6 +217,8 @@ export interface CardInstance {
   defId: string;
   upgraded: boolean;
   combatCostOverride?: number;
+  blessingStacks?: number;
+  blessedDiscountApplied?: boolean;
 }
 
 export interface StatusEffects {
@@ -243,6 +268,14 @@ export interface StatusEffects {
   // Snivy / Serperior mechanics
   substitute: number; // Player: blocks next enemy attack hit (max 2 stacks); also blocks enemy Weak/Vulnerable
   emeraldThrone: number; // Player power: triggers bonus leech seed drain whenever Substitute blocks an attack
+  // Fairy / Togepi-Togekiss mechanics
+  sacredVeilBlock: number; // Player power: block gained per card retained at end of turn
+  sacredVeilWeak: number; // Player power: weak applied to random enemy per card retained
+  luckyChant: number; // Player power: draw + energy on first blessed card played each turn
+  paralyze: number; // Enemy: turns of paralysis (-20% attack dmg, enables Flinch stun)
+  flinch: number; // Enemy: halves attack dmg this turn
+  flinchStun: number; // Enemy: skips this turn (from Flinch + Paralyze, once per enemy per combat)
+  flinchStunnedOnce?: boolean; // Enemy: tracks whether already skipped once by Flinch
 }
 
 export interface PokemonStage {
@@ -287,6 +320,12 @@ export interface PokemonStage {
   reversalBonus?: number;
   startSubstitute?: number;
   isTerastal?: boolean;
+  terastalType?: PokemonType;
+  // Fairy / Togepi-Togekiss line ability (Serene Grace)
+  retainLimit?: number;
+  retainBlessingStacks?: number;
+  blessedCostDiscount?: boolean;
+  startRandomBlessedCards?: number;
 }
 
 export interface PlayablePokemonLine {
@@ -474,6 +513,8 @@ export interface CombatState {
   reversedStrengthGained?: number;
   energyReversalUsedThisTurn?: boolean;
   reversalDrawTriggeredThisTurn?: boolean;
+  playedBlessedCardThisTurn?: boolean;
+  lastPlayedCardThisTurn?: { defId: string; upgraded: boolean } | null;
   cardsPlayedThisTurn: number;
   focusSashUsed: boolean;
   sitrusUsed: boolean;
@@ -510,6 +551,11 @@ export interface CombatState {
     drawAfter: number;
     sourceLabel: string;
     triggerMindReadAfterDraw?: boolean;
+  } | null;
+  pendingRetain?: {
+    maxCount: number;
+    eligibleUids: string[];
+    grantsBlessing: number;
   } | null;
 }
 

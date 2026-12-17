@@ -6,7 +6,7 @@ export const META_SAVE_KEY = 'poke-spire-meta-v1';
 
 export const CURRENT_META_SCHEMA = 2;
 
-export const DEFAULT_STARTERS = ['charmander', 'squirtle', 'bulbasaur', 'gastly', 'snivy'];
+export const DEFAULT_STARTERS = ['charmander', 'squirtle', 'bulbasaur', 'gastly', 'snivy', 'togepi'];
 
 export const DEFAULT_META: MetaProgress = {
   schemaVersion: CURRENT_META_SCHEMA,

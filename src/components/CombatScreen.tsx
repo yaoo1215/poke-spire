@@ -20,6 +20,7 @@ interface CombatScreenProps {
   run: RunState;
   onPlayCard: (cardUid: string, targetEnemyUid?: string) => void;
   onResolveScry: (discardUids: string[]) => void;
+  onResolveRetain: (retainedUids: string[]) => void;
   onEndTurn: () => void;
   onClaimVictory: () => void;
 }
@@ -28,6 +29,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
   run,
   onPlayCard,
   onResolveScry,
+  onResolveRetain,
   onEndTurn,
   onClaimVictory,
 }) => {
@@ -36,10 +38,15 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [pileView, setPileView] = useState<'draw' | 'discard' | 'exhaust' | 'erased' | null>(null);
   const [scryDiscardUids, setScryDiscardUids] = useState<string[]>([]);
+  const [retainSelectedUids, setRetainSelectedUids] = useState<string[]>([]);
 
   useEffect(() => {
     setScryDiscardUids([]);
   }, [combat.pendingScry]);
+
+  useEffect(() => {
+    setRetainSelectedUids([]);
+  }, [combat.pendingRetain]);
 
   const aliveEnemies = combat.enemies.filter((e) => e.hp > 0);
   const selectedCard = combat.hand.find((c) => c.uid === selectedUid) ?? null;
@@ -54,7 +61,8 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
         e.key.toLowerCase() === 'e' &&
         combat.phase === 'player_turn' &&
         !pileView &&
-        !combat.pendingScry
+        !combat.pendingScry &&
+        !combat.pendingRetain
       ) {
         onEndTurn();
       }
@@ -65,7 +73,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [combat.phase, combat.pendingScry, onEndTurn, pileView]);
+  }, [combat.phase, combat.pendingScry, combat.pendingRetain, onEndTurn, pileView]);
 
   const handleCardClick = (card: CardInstance) => {
     if (combat.phase !== 'player_turn') return;
@@ -296,6 +304,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
               name={stage.name}
               size={136}
               isTerastal={stage.isTerastal}
+              terastalType={stage.terastalType}
             />
           </div>
 
@@ -451,6 +460,23 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
               >
                 👑 翠绿王座
               </span>
+            )}
+            {((stage.retainLimit ?? 0) > 0 || run.items.includes('baton_pass')) && (
+              <span
+                className="status-chip poison"
+                title={`回合结束时可弹窗选择至多 ${(stage.retainLimit ?? 0) + (run.items.includes('baton_pass') ? 1 : 0)} 张手牌保留至下回合${(stage.retainBlessingStacks ?? 0) > 0 ? `并赋予 ${stage.retainBlessingStacks} 层「✨ 恩赐」` : ''}`}
+              >
+                {(stage.retainBlessingStacks ?? 0) > 0 ? '✨ 天恩留牌' : '🥢 接力留牌'}{' '}
+                {(stage.retainLimit ?? 0) + (run.items.includes('baton_pass') ? 1 : 0)}张
+              </span>
+            )}
+            {(combat.playerStatuses.sacredVeilBlock ?? 0) > 0 && (
+              <span className="status-chip sleep">
+                🌟 神圣光幕 +{combat.playerStatuses.sacredVeilBlock}盾
+              </span>
+            )}
+            {(combat.playerStatuses.luckyChant ?? 0) > 0 && (
+              <span className="status-chip sunny">🍀 幸运咒语</span>
             )}
             {combat.playerStatuses.strength > 0 && (
               <span className="status-chip strength">力量 +{combat.playerStatuses.strength}</span>
@@ -627,6 +653,24 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                   {enemy.statuses.sleep > 0 && (
                     <span className="status-chip sleep">💤 睡眠 {enemy.statuses.sleep}</span>
                   )}
+                  {(enemy.statuses.paralyze ?? 0) > 0 && (
+                    <span
+                      className="status-chip sunny"
+                      title="麻痹期间攻击伤害 -20%，配合「畏缩」可触发跳过行动（每敌限 1 次）"
+                    >
+                      ⚡ 麻痹 {enemy.statuses.paralyze}
+                    </span>
+                  )}
+                  {(enemy.statuses.flinchStun ?? 0) > 0 && (
+                    <span className="status-chip poison" title="本回合将因麻痹畏缩跳过行动">
+                      🪽 畏缩跳过
+                    </span>
+                  )}
+                  {(enemy.statuses.flinch ?? 0) > 0 && (enemy.statuses.flinchStun ?? 0) <= 0 && (
+                    <span className="status-chip poison" title="本回合攻击伤害减半">
+                      🪽 畏缩
+                    </span>
+                  )}
                   {enemy.statuses.strength > 0 && (
                     <span className="status-chip strength">力量 +{enemy.statuses.strength}</span>
                   )}
@@ -733,9 +777,13 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
             const needsOtherHandCard = Boolean(
               vals.exhaustLeftmostFromHand && combat.hand.length <= 1
             );
+            const needsLastPlayedCard = Boolean(
+              vals.encoreLastCard && !combat.lastPlayedCardThisTurn
+            );
             const canAfford =
               !def.unplayable &&
               !needsOtherHandCard &&
+              !needsLastPlayedCard &&
               combat.energy >= cost &&
               combat.phase === 'player_turn';
             const liveDamage =
@@ -747,13 +795,20 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
               <CardView
                 key={card.uid}
                 card={card}
-                playable={combat.phase === 'player_turn' && !def.unplayable && !needsOtherHandCard}
+                playable={
+                  combat.phase === 'player_turn' &&
+                  !def.unplayable &&
+                  !needsOtherHandCard &&
+                  !needsLastPlayedCard
+                }
                 canAfford={canAfford}
                 effectiveCost={cost}
                 selected={selectedUid === card.uid}
                 liveDamage={liveDamage}
                 onClick={
-                  def.unplayable || needsOtherHandCard ? undefined : () => handleCardClick(card)
+                  def.unplayable || needsOtherHandCard || needsLastPlayedCard
+                    ? undefined
+                    : () => handleCardClick(card)
                 }
               />
             );
@@ -875,6 +930,85 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                 onClick={() => onResolveScry(scryDiscardUids)}
               >
                 确认占卜（丢弃 {scryDiscardUids.length} 张）
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {combat.pendingRetain && (
+        <div className="modal-backdrop">
+          <div className="modal-panel scry-modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ textAlign: 'center', marginBottom: 14 }}>
+              <div className="title-badge" style={{ borderColor: '#f472b6', color: '#fbcfe8' }}>
+                {combat.pendingRetain.grantsBlessing > 0
+                  ? `✨ 天恩保留 · 赐福 +${combat.pendingRetain.grantsBlessing}`
+                  : '🥢 接力棒 · 手牌保留'}
+              </div>
+              <h3 style={{ margin: '4px 0' }}>
+                选择至多 {combat.pendingRetain.maxCount} 张手牌保留至下回合
+              </h3>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>
+                {combat.pendingRetain.grantsBlessing > 0
+                  ? `被保留的手牌将留在下回合手里并获得 ${combat.pendingRetain.grantsBlessing} 层「✨ 恩赐」${stage.blessedCostDiscount ? '（且费用 -1）' : ''}！`
+                  : '被保留的手牌不会进入弃牌堆，将在下回合继续留在手牌中。'}
+              </p>
+            </div>
+
+            <div className="cards-grid" style={{ marginBottom: 18 }}>
+              {combat.hand
+                .filter((c) => combat.pendingRetain!.eligibleUids.includes(c.uid))
+                .map((card) => {
+                  const chosen = retainSelectedUids.includes(card.uid);
+                  const reachedCap =
+                    !chosen && retainSelectedUids.length >= combat.pendingRetain!.maxCount;
+                  return (
+                    <div
+                      key={card.uid}
+                      className={`scry-card-wrap ${chosen ? 'marked-retain' : ''}`}
+                    >
+                      <CardView
+                        card={card}
+                        playable={!reachedCap}
+                        canAfford={!reachedCap}
+                        selected={chosen}
+                        onClick={() =>
+                          setRetainSelectedUids((prev) => {
+                            if (prev.includes(card.uid)) {
+                              return prev.filter((id) => id !== card.uid);
+                            }
+                            if (prev.length >= combat.pendingRetain!.maxCount) {
+                              return prev;
+                            }
+                            return [...prev, card.uid];
+                          })
+                        }
+                      />
+                      <div className={`scry-status-tag ${chosen ? 'retain' : 'keep'}`}>
+                        {chosen
+                          ? combat.pendingRetain!.grantsBlessing > 0
+                            ? `✨ 保留并赐福`
+                            : '🥢 将保留'
+                          : '点击选择保留'}
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+
+            <div className="title-actions">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => onResolveRetain([])}
+              >
+                不保留，直接结束
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => onResolveRetain(retainSelectedUids)}
+              >
+                确认保留（{retainSelectedUids.length}/{combat.pendingRetain.maxCount}）并结束回合
               </button>
             </div>
           </div>

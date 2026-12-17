@@ -239,6 +239,10 @@ button:disabled {
   background: radial-gradient(circle at 50% 35%, rgba(232, 121, 249, 0.2) 0%, rgba(11, 15, 23, 0.97) 62%);
 }
 
+.title-atmospheric.theme-fairy {
+  background: radial-gradient(circle at 50% 35%, rgba(244, 114, 182, 0.22) 0%, rgba(11, 15, 23, 0.97) 62%);
+}
+
 .starter-picker {
   width: 100%;
   max-width: 680px;
@@ -305,6 +309,51 @@ button:disabled {
   border-color: #e879f9;
   background: rgba(232, 121, 249, 0.16);
   box-shadow: 0 0 24px rgba(232, 121, 249, 0.34);
+}
+
+.starter-card.starter-fairy.active {
+  border-color: #f472b6;
+  background: linear-gradient(155deg, rgba(244, 114, 182, 0.2), rgba(250, 204, 21, 0.1));
+  box-shadow: 0 0 24px rgba(244, 114, 182, 0.35);
+}
+
+.starter-pagination {
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: -2px;
+}
+
+.starter-page-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.starter-page-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: none;
+  padding: 0;
+  background: rgba(148, 163, 184, 0.35);
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.starter-page-dot.active {
+  background: #f472b6;
+  transform: scale(1.25);
+  box-shadow: 0 0 10px rgba(244, 114, 182, 0.7);
+}
+
+.starter-page-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-left: 2px;
 }
 
 .starter-card.locked {
@@ -2069,4 +2118,48 @@ button:disabled {
   50% {
     transform: translateX(-50%) translateY(-4px) scale(1.1);
   }
+}
+
+.terastal-sprite.terastal-fairy {
+  filter: drop-shadow(0 0 9px rgba(244, 114, 182, 0.95))
+    drop-shadow(0 0 18px rgba(251, 207, 232, 0.6)) saturate(1.22) contrast(1.06);
+  animation: terastalFairyPulse 2.4s ease-in-out infinite;
+}
+
+.terastal-crown.terastal-crown-fairy {
+  filter: drop-shadow(0 0 9px rgba(244, 114, 182, 0.95));
+}
+
+@keyframes terastalFairyPulse {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 8px rgba(244, 114, 182, 0.88))
+      drop-shadow(0 0 16px rgba(251, 207, 232, 0.5)) saturate(1.18) brightness(1.05);
+  }
+  50% {
+    filter: drop-shadow(0 0 13px rgba(244, 114, 182, 1))
+      drop-shadow(0 0 24px rgba(250, 204, 21, 0.65)) saturate(1.32) brightness(1.12);
+  }
+}
+
+.game-card.element-fairy {
+  border-color: rgba(244, 114, 182, 0.5);
+  background: linear-gradient(165deg, rgba(46, 20, 42, 0.95), rgba(20, 15, 32, 0.96));
+}
+
+.card-tag.card-blessing-pill {
+  background: rgba(250, 204, 21, 0.22);
+  border: 1px solid rgba(250, 204, 21, 0.65);
+  color: #fef08a;
+  font-weight: 800;
+}
+
+.scry-card-wrap.marked-retain {
+  transform: translateY(-4px);
+}
+
+.scry-status-tag.retain {
+  background: rgba(244, 114, 182, 0.25);
+  border: 1px solid rgba(244, 114, 182, 0.7);
+  color: #fbcfe8;
 }

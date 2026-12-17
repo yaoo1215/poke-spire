@@ -17,7 +17,12 @@ import {
 import { TopHud } from './components/TopHud';
 import { getAscensionInfo, MAX_ASCENSION } from './data/ascension';
 import { getPokemonStage } from './data/pokemon';
-import { endPlayerTurn, playCardInCombat, resolveScryInCombat } from './engine/combatEngine';
+import {
+  endPlayerTurn,
+  playCardInCombat,
+  resolveRetainAndEndTurn,
+  resolveScryInCombat,
+} from './engine/combatEngine';
 import {
   applyEvolution,
   createCardInstance,
@@ -162,6 +167,10 @@ export const App: React.FC = () => {
 
   const handleResolveScry = useCallback((discardUids: string[]) => {
     setRun((prev) => resolveScryInCombat(prev, discardUids));
+  }, []);
+
+  const handleResolveRetain = useCallback((retainedUids: string[]) => {
+    setRun((prev) => resolveRetainAndEndTurn(prev, retainedUids));
   }, []);
 
   const handleEndTurn = useCallback(() => {
@@ -554,6 +563,7 @@ export const App: React.FC = () => {
           run={run}
           onPlayCard={handlePlayCard}
           onResolveScry={handleResolveScry}
+          onResolveRetain={handleResolveRetain}
           onEndTurn={handleEndTurn}
           onClaimVictory={handleClaimVictory}
         />

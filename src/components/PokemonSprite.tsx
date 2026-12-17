@@ -4,6 +4,7 @@ import {
   getLocalSpriteUrl,
   getRemoteSpriteFallback,
 } from '../data/pokemon';
+import { PokemonType } from '../types/game';
 
 interface PokemonSpriteProps {
   dexId: number;
@@ -11,6 +12,7 @@ interface PokemonSpriteProps {
   size?: number;
   className?: string;
   isTerastal?: boolean;
+  terastalType?: PokemonType;
 }
 
 export const PokemonSprite: React.FC<PokemonSpriteProps> = ({
@@ -19,6 +21,7 @@ export const PokemonSprite: React.FC<PokemonSpriteProps> = ({
   size = 132,
   className = '',
   isTerastal = false,
+  terastalType = 'grass',
 }) => {
   const [stage, setStage] = useState<'local_gif' | 'local_png' | 'remote' | 'svg'>('local_gif');
 
@@ -45,12 +48,15 @@ export const PokemonSprite: React.FC<PokemonSpriteProps> = ({
         : getRemoteSpriteFallback(dexId);
 
   const isPixelGif = stage === 'local_gif' && dexId < 10000;
+  const teraClass = isTerastal
+    ? `terastal-sprite ${terastalType === 'fairy' ? 'terastal-fairy' : ''}`
+    : '';
 
   const imgEl = (
     <img
       src={src}
       alt={name}
-      className={`sprite-img ${isPixelGif ? 'pixel-art' : ''} ${isTerastal ? 'terastal-sprite' : ''} ${className}`}
+      className={`sprite-img ${isPixelGif ? 'pixel-art' : ''} ${teraClass} ${className}`}
       style={{ width: size, height: size }}
       onError={() => {
         setStage((prev) =>
@@ -71,8 +77,12 @@ export const PokemonSprite: React.FC<PokemonSpriteProps> = ({
 
   return (
     <span className="terastal-wrap" style={{ width: size, height: size }}>
-      <span className="terastal-crown" aria-hidden="true" title="太晶化觉醒">
-        💎
+      <span
+        className={`terastal-crown ${terastalType === 'fairy' ? 'terastal-crown-fairy' : ''}`}
+        aria-hidden="true"
+        title="太晶化觉醒"
+      >
+        {terastalType === 'fairy' ? '💎' : '💎'}
       </span>
       {imgEl}
     </span>

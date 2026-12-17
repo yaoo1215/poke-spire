@@ -27,6 +27,7 @@ const ELEMENT_ICON: Record<PokemonType, string> = {
   rock: '🪨',
   ghost: '👻',
   psychic: '🔮',
+  fairy: '🌸',
   status: '⚠️',
 };
 
@@ -56,10 +57,13 @@ export const CardView: React.FC<CardViewProps> = ({
   onClick,
 }) => {
   const def = getCardDef(card.defId);
-  const baseCost = getCardCost(card);
-  const cost = effectiveCost ?? baseCost;
+  const unmodifiedCost =
+    card.upgraded && def.upgradedCost !== undefined ? def.upgradedCost : def.cost;
+  const computedCost = getCardCost(card);
+  const cost = effectiveCost ?? computedCost;
   const isUnplayableCard = Boolean(def.unplayable);
-  const isDiscounted = !isUnplayableCard && cost < baseCost;
+  const isDiscounted = !isUnplayableCard && cost < unmodifiedCost;
+  const blessingStacks = card.blessingStacks ?? 0;
   const baseDamage = (card.upgraded ? def.upgraded.damage : def.base.damage) ?? null;
 
   const archetypeBadge = def.archetypeTag ?? (def.pool.startsWith('signature:') ? '专属' : '共通');
@@ -101,6 +105,9 @@ export const CardView: React.FC<CardViewProps> = ({
         <span className={`card-tag rarity-pill-${def.rarity}`}>{RARITY_LABEL[def.rarity]}</span>
         <span className="card-tag">{CARD_TYPE_LABEL[def.cardType]}</span>
         <span className={`card-tag ${def.rarity === 'rare' ? 'sig' : ''}`}>{archetypeBadge}</span>
+        {blessingStacks > 0 && (
+          <span className="card-tag card-blessing-pill">✨ 恩赐×{blessingStacks}</span>
+        )}
       </div>
 
       <div className="card-art-strip" aria-hidden="true">

@@ -2046,6 +2046,311 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     description: (u) =>
       `造成 ${u ? 14 : 10} 点伤害；若目标生命低于 40%，改为直接处刑（造成等于当前生命的真实伤害，对 Boss 最高 ${u ? 50 : 40} 点）。消耗。`,
   },
+
+  // =========================================================
+  // 🌸 妖精系 / 波克比-波克基斯线 (18 张：8 普通 / 6 罕见 / 4 稀有)
+  // 10 张 type:fairy + 8 张 signature:togepi
+  // =========================================================
+
+  // --- 流派 A：天恩 · 保留蓄力流 (6) ---
+  fairy_wind: {
+    id: 'fairy_wind',
+    name: '妖精之风',
+    pool: 'type:fairy',
+    element: 'fairy',
+    cardType: 'attack',
+    rarity: 'common',
+    archetypeTag: '恩赐',
+    icon: '🌸',
+    cost: 1,
+    target: 'enemy',
+    base: { damage: 7, draw: 1 },
+    upgraded: { damage: 10, draw: 1 },
+    description: (u) => `造成 ${u ? 10 : 7} 点妖精伤害，并抽 1 张牌。`,
+  },
+  draining_kiss: {
+    id: 'draining_kiss',
+    name: '吸取之吻',
+    pool: 'type:fairy',
+    element: 'fairy',
+    cardType: 'attack',
+    rarity: 'common',
+    archetypeTag: '恩赐',
+    icon: '💋',
+    cost: 1,
+    target: 'enemy',
+    base: { damage: 6, heal: 3 },
+    upgraded: { damage: 9, heal: 5 },
+    description: (u) =>
+      `造成 ${u ? 9 : 6} 点妖精伤害并回复 ${u ? 5 : 3} 点生命（可同时享受「✨ 恩赐」的加伤与加回血）。`,
+  },
+  charm_card: {
+    id: 'charm_card',
+    name: '撒娇',
+    pool: 'type:fairy',
+    element: 'fairy',
+    cardType: 'skill',
+    rarity: 'common',
+    archetypeTag: '恩赐',
+    icon: '🎀',
+    cost: 1,
+    target: 'enemy',
+    base: { block: 6, weak: 2 },
+    upgraded: { block: 9, weak: 3 },
+    description: (u) => `获得 ${u ? 9 : 6} 点格挡，并对目标施加 ${u ? 3 : 2} 层「虚弱」。`,
+  },
+  wish_card: {
+    id: 'wish_card',
+    name: '许愿',
+    pool: 'signature:togepi',
+    element: 'fairy',
+    cardType: 'skill',
+    rarity: 'uncommon',
+    archetypeTag: '恩赐',
+    icon: '🌠',
+    cost: 1,
+    target: 'self',
+    base: { heal: 6, block: 6, retainEndTurnHeal: 3 },
+    upgraded: { heal: 9, block: 9, retainEndTurnHeal: 4 },
+    description: (u) =>
+      `回复 ${u ? 9 : 6} HP 并获得 ${u ? 9 : 6} 格挡；被保留在手牌中时，每回合结束自动回复 ${u ? 4 : 3} 点生命！`,
+  },
+  dazzling_gleam: {
+    id: 'dazzling_gleam',
+    name: '魔法闪耀',
+    pool: 'type:fairy',
+    element: 'fairy',
+    cardType: 'attack',
+    rarity: 'uncommon',
+    archetypeTag: '恩赐',
+    icon: '✨',
+    cost: 2,
+    target: 'all_enemies',
+    base: { damage: 13, doubleBlessingDamage: true },
+    upgraded: { damage: 18, doubleBlessingDamage: true },
+    description: (u) =>
+      `对所有敌人造成 ${u ? 18 : 13} 点妖精伤害；双倍享受「✨ 恩赐」伤害加成（每层 +8）！`,
+  },
+  moonblast: {
+    id: 'moonblast',
+    name: '月亮之力',
+    pool: 'type:fairy',
+    element: 'fairy',
+    cardType: 'attack',
+    rarity: 'rare',
+    archetypeTag: '恩赐',
+    icon: '🌙',
+    cost: 2,
+    target: 'enemy',
+    base: { damage: 18, weak: 2, doubleDmgIfBlessedAtLeast: 2 },
+    upgraded: { damage: 24, weak: 3, doubleDmgIfBlessedAtLeast: 2 },
+    description: (u) =>
+      `造成 ${u ? 24 : 18} 点伤害并施加 ${u ? 3 : 2} 层「虚弱」；若带有至少 2 层「✨ 恩赐」，本次伤害翻倍！`,
+  },
+
+  // --- 流派 B：白恶魔 · 电磁波 × 畏缩压制流 (6) ---
+  sweet_kiss: {
+    id: 'sweet_kiss',
+    name: '天使之吻',
+    pool: 'type:fairy',
+    element: 'fairy',
+    cardType: 'skill',
+    rarity: 'common',
+    archetypeTag: '畏缩',
+    icon: '💫',
+    cost: 1,
+    target: 'enemy',
+    base: { block: 5, confuse: 1 },
+    upgraded: { block: 8, confuse: 1 },
+    description: (u) => `获得 ${u ? 8 : 5} 点格挡，使目标陷入「混乱」（下次攻击改为自伤 50%）。`,
+  },
+  thunder_wave: {
+    id: 'thunder_wave',
+    name: '电磁波',
+    pool: 'signature:togepi',
+    element: 'electric',
+    cardType: 'skill',
+    rarity: 'common',
+    archetypeTag: '畏缩',
+    icon: '⚡',
+    cost: 1,
+    upgradedCost: 0,
+    target: 'enemy',
+    base: { paralyzeTurns: 3 },
+    upgraded: { paralyzeTurns: 3 },
+    description: () =>
+      `施加 3 回合「麻痹」（目标攻击伤害 -20%，配合「畏缩」可使目标跳过本回合行动）。`,
+  },
+  air_cutter: {
+    id: 'air_cutter',
+    name: '空气利刃',
+    pool: 'signature:togepi',
+    element: 'flying',
+    cardType: 'attack',
+    rarity: 'common',
+    archetypeTag: '畏缩',
+    icon: '🌬️',
+    cost: 1,
+    target: 'enemy',
+    base: { damage: 7, flinchIfBlessed: true },
+    upgraded: { damage: 10, flinchIfBlessed: true },
+    description: (u) =>
+      `造成 ${u ? 10 : 7} 点伤害；若带有「✨ 恩赐」打出，施加「畏缩」（本回合攻击减半，若已麻痹则本战首次跳过行动）。`,
+  },
+  safeguard_card: {
+    id: 'safeguard_card',
+    name: '神秘守护',
+    pool: 'type:fairy',
+    element: 'fairy',
+    cardType: 'skill',
+    rarity: 'common',
+    archetypeTag: '畏缩',
+    icon: '🛡️',
+    cost: 1,
+    target: 'self',
+    base: { block: 8, cleanseAndDrawIfBlessed: true },
+    upgraded: { block: 11, cleanseAndDrawIfBlessed: true },
+    description: (u) =>
+      `获得 ${u ? 11 : 8} 点格挡；若带有「✨ 恩赐」打出，清除自身虚弱/易伤并抽 1 张牌！`,
+  },
+  grace_air_slash: {
+    id: 'grace_air_slash',
+    name: '天恩空斩',
+    pool: 'signature:togepi',
+    element: 'flying',
+    cardType: 'attack',
+    rarity: 'uncommon',
+    archetypeTag: '畏缩',
+    icon: '🪽',
+    cost: 2,
+    target: 'enemy',
+    base: { damage: 11, flinch: true, bonusHitIfBlessed: true },
+    upgraded: { damage: 15, flinch: true, bonusHitIfBlessed: true },
+    description: (u) =>
+      `造成 ${u ? 15 : 11} 点伤害并施加「畏缩」；若带有「✨ 恩赐」打出，额外攻击 1 次（变为 ×2）！`,
+  },
+  sacred_veil_power: {
+    id: 'sacred_veil_power',
+    name: '神圣光幕',
+    pool: 'type:fairy',
+    element: 'fairy',
+    cardType: 'power',
+    rarity: 'rare',
+    archetypeTag: '畏缩',
+    icon: '🌟',
+    cost: 2,
+    upgradedCost: 1,
+    target: 'self',
+    exhaust: true,
+    base: { retainBlockPerCard: 5, retainWeakPerCard: 1 },
+    upgraded: { retainBlockPerCard: 7, retainWeakPerCard: 1 },
+    description: (u) =>
+      `【能力】每当你回合末保留 1 张手牌，获得 ${u ? 7 : 5} 点格挡并对随机敌人施加 1 层「虚弱」。消耗。`,
+  },
+
+  // --- 流派 C：挥指 · 奇迹幸运流 (6) ---
+  metronome_card: {
+    id: 'metronome_card',
+    name: '挥指',
+    pool: 'signature:togepi',
+    element: 'fairy',
+    cardType: 'skill',
+    rarity: 'common',
+    archetypeTag: '挥指',
+    icon: '☝️',
+    cost: 1,
+    target: 'enemy',
+    base: { metronomeCasts: 1, metronomeUpgraded: false, metronomeHighRarityIfBlessed: true },
+    upgraded: { metronomeCasts: 1, metronomeUpgraded: true, metronomeHighRarityIfBlessed: true },
+    description: (u) =>
+      `全技能池纯随机释放 1 张招式${u ? '（必为「+」强化版）' : ''}！若带有「✨ 恩赐」打出，必出罕见/稀有招式！`,
+  },
+  extreme_speed: {
+    id: 'extreme_speed',
+    name: '神速',
+    pool: 'signature:togepi',
+    element: 'normal',
+    cardType: 'attack',
+    rarity: 'uncommon',
+    archetypeTag: '挥指',
+    icon: '⚡',
+    cost: 0,
+    target: 'enemy',
+    base: { damage: 5, drawAndEnergyIfBlessed: true },
+    upgraded: { damage: 8, drawAndEnergyIfBlessed: true },
+    description: (u) =>
+      `0费：造成 ${u ? 8 : 5} 点伤害；若带有「✨ 恩赐」打出，抽 1 张牌并回复 1 点能量！`,
+  },
+  encore_card: {
+    id: 'encore_card',
+    name: '再来一次',
+    pool: 'signature:togepi',
+    element: 'fairy',
+    cardType: 'skill',
+    rarity: 'uncommon',
+    archetypeTag: '挥指',
+    icon: '🔁',
+    cost: 1,
+    upgradedCost: 0,
+    target: 'enemy',
+    exhaust: true,
+    base: { encoreLastCard: true },
+    upgraded: { encoreLastCard: true },
+    description: () =>
+      `复制并立刻施放你本回合打出的上一张牌（不可复制再来一次本身）。消耗。`,
+  },
+  blessing_prayer: {
+    id: 'blessing_prayer',
+    name: '祈福祝祷',
+    pool: 'type:fairy',
+    element: 'fairy',
+    cardType: 'skill',
+    rarity: 'uncommon',
+    archetypeTag: '恩赐',
+    icon: '🙏',
+    cost: 1,
+    target: 'self',
+    exhaust: true,
+    base: { block: 4, blessAllOtherHand: 1 },
+    upgraded: { block: 7, blessAllOtherHand: 1 },
+    description: (u) =>
+      `获得 ${u ? 7 : 4} 点格挡，并立刻使手中所有其他非污染牌获得 1 层「✨ 恩赐」！消耗。`,
+  },
+  lucky_chant_power: {
+    id: 'lucky_chant_power',
+    name: '幸运咒语',
+    pool: 'type:fairy',
+    element: 'fairy',
+    cardType: 'power',
+    rarity: 'rare',
+    archetypeTag: '挥指',
+    icon: '🍀',
+    cost: 1,
+    upgradedCost: 0,
+    target: 'self',
+    exhaust: true,
+    base: { firstBlessedDrawEnergy: true },
+    upgraded: { firstBlessedDrawEnergy: true },
+    description: () =>
+      `【能力】每回合首次打出带有「✨ 恩赐」的牌时，抽 1 张牌并回复 1 点能量！消耗。`,
+  },
+  destiny_metronome: {
+    id: 'destiny_metronome',
+    name: '命运挥指',
+    pool: 'signature:togepi',
+    element: 'fairy',
+    cardType: 'skill',
+    rarity: 'rare',
+    archetypeTag: '挥指',
+    icon: '🎲',
+    cost: 2,
+    target: 'enemy',
+    exhaust: true,
+    base: { metronomeCasts: 2, metronomeUpgraded: false, metronomeBonusCastIfBlessed: 1 },
+    upgraded: { metronomeCasts: 2, metronomeUpgraded: true, metronomeBonusCastIfBlessed: 1 },
+    description: (u) =>
+      `连续纯随机释放 2 次全技能池招式${u ? '（必为「+」强化版）' : ''}；若带有「✨ 恩赐」打出，改为释放 3 次！消耗。`,
+  },
 };
 
 export function getCardDef(defId: string): CardDefinition {
@@ -2070,4 +2375,18 @@ export function getUniversalCards(): CardDefinition[] {
 
 export function getConsumableCards(): CardDefinition[] {
   return Object.values(CARD_DEFINITIONS).filter((c) => c.pool === 'consumable');
+}
+
+export function getMetronomePoolCards(highRarityOnly = false): CardDefinition[] {
+  return Object.values(CARD_DEFINITIONS).filter(
+    (c) =>
+      c.pool !== 'starter' &&
+      c.pool !== 'status' &&
+      c.pool !== 'token' &&
+      c.cardType !== 'status' &&
+      c.id !== 'metronome_card' &&
+      c.id !== 'destiny_metronome' &&
+      c.id !== 'encore_card' &&
+      (!highRarityOnly || c.rarity === 'uncommon' || c.rarity === 'rare')
+  );
 }

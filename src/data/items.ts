@@ -93,6 +93,13 @@ export const HELD_ITEMS: Record<string, HeldItemDefinition> = {
     icon: '🌿',
     description: '完全免疫敌人施加的「虚弱」效果。',
   },
+  baton_pass: {
+    id: 'baton_pass',
+    name: '接力棒',
+    price: 125,
+    icon: '🥢',
+    description: '每回合结束时，可以额外选择 1 张手牌保留到下回合（波克比线可叠加保留上限并同享天恩恩赐）。',
+  },
 
   // ===== 火系专属道具 =====
   charcoal: {
@@ -206,6 +213,24 @@ export const HELD_ITEMS: Record<string, HeldItemDefinition> = {
     icon: '🔮',
     description: '每次「占卜」额外多检视 1 张牌；每回合开始对所有敌人施加 2 层「威压」。',
     onlyForType: 'psychic',
+  },
+
+  // ===== 妖精系 / 波克比线专属道具 =====
+  fairy_feather: {
+    id: 'fairy_feather',
+    name: '妖精羽毛',
+    price: 115,
+    icon: '🎀',
+    description: '所有妖精系攻击伤害 +2；每场战斗开始获得 6 点格挡。',
+    onlyForType: 'fairy',
+  },
+  lucky_egg: {
+    id: 'lucky_egg',
+    name: '幸运蛋',
+    price: 125,
+    icon: '🍀',
+    description: '每次通过「天恩」保留手牌时额外回复 2 点生命；「挥指 / 命运挥指」摇出的攻击牌额外 +4 伤害。',
+    onlyForLine: 'togepi',
   },
 };
 

@@ -67,5 +67,12 @@ export function createEmptyStatuses(): StatusEffects {
     dominionStun: 0,
     substitute: 0,
     emeraldThrone: 0,
+    sacredVeilBlock: 0,
+    sacredVeilWeak: 0,
+    luckyChant: 0,
+    paralyze: 0,
+    flinch: 0,
+    flinchStun: 0,
+    flinchStunnedOnce: false,
   };
 }
