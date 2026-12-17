@@ -186,7 +186,7 @@ export const HELD_ITEMS: Record<string, HeldItemDefinition> = {
     name: '灵界之布',
     price: 125,
     icon: '🧥',
-    description: '每回合你首次消耗卡牌时，立刻抽 1 张牌。',
+    description: '每当你进入「隐形」回合时（含第 1 回合），额外抽 1 张牌并回复 1 点能量。',
     onlyForType: 'ghost',
   },
 

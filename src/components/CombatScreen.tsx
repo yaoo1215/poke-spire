@@ -341,22 +341,16 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                 ☀️ 日光束蓄力 ({combat.pendingSolarBeam.baseDamage})
               </span>
             )}
-            {run.pokemonLineId === 'gastly' && (
-              <span
-                className="status-chip sleep"
-                title="本场战斗已消耗卡牌数（用于暗影球加成等亡魂机制）"
-              >
-                👻 亡魂 {combat.exhaustPile.length}
-              </span>
-            )}
             {(stage.intangibleEveryNTurns ?? 0) > 0 &&
               (combat.playerStatuses.intangible ?? 0) <= 0 && (
                 <span
                   className="status-chip weak"
-                  title={`每第 ${stage.intangibleEveryNTurns} 回合自动获得 1 层「隐形」（每段攻击伤害降为 1）`}
+                  title={`固定第 1 回合及之后每 ${stage.intangibleEveryNTurns} 回合进入「隐形」回合并触发异常引爆`}
                 >
-                  👻 隐形充能 {combat.turn % stage.intangibleEveryNTurns!}/
-                  {stage.intangibleEveryNTurns}
+                  👻 距下次隐形{' '}
+                  {stage.intangibleEveryNTurns! -
+                    ((combat.turn - 1) % stage.intangibleEveryNTurns!)}{' '}
+                  回合
                 </span>
               )}
             {combat.pendingPhantomStrike && (
@@ -368,8 +362,14 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
               </span>
             )}
             {(combat.playerStatuses.intangible ?? 0) > 0 && (
-              <span className="status-chip sleep" title="本敌人回合内每段攻击伤害降为 1">
+              <span
+                className="status-chip sleep"
+                title="本敌人回合每段攻击伤害降为 1；隐形回合内异常增伤与引爆效果激活"
+              >
                 👻 隐形
+                {(stage.intangibleStatusDmgBonusPct ?? 0) > 0
+                  ? ` (+${stage.intangibleStatusDmgBonusPct}%异常伤)`
+                  : ''}
               </span>
             )}
             {combat.playerStatuses.destinyBond && (
@@ -422,13 +422,15 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
             {combat.playerStatuses.tempThorns > 0 && (
               <span className="status-chip frost">🪞 镜反 {combat.playerStatuses.tempThorns}</span>
             )}
-            {(stage.reversalsPerTurn ?? 0) > 0 && (
+            {(stage.contraryCooldownTurns ?? 0) > 0 && (
               <span
-                className="status-chip grass"
-                title={`本回合【逆转】触发次数（单场力量逆转累计 ${combat.reversedStrengthGained ?? 0}/10，能量逆转每回合限 1 次）`}
+                className={`status-chip ${(combat.contraryCooldown ?? 0) === 0 ? 'grass' : 'weak'}`}
+                title={`天邪鬼冷却充能制（触发后冷却 ${stage.contraryCooldownTurns} 回合，单场力量反转累计 ${combat.reversedStrengthGained ?? 0}/10）`}
               >
-                🔄 逆转 {combat.reversalsUsedThisTurn ?? 0}/
-                {(stage.reversalsPerTurn ?? 0) >= 999 ? '∞' : stage.reversalsPerTurn}
+                🔄{' '}
+                {(combat.contraryCooldown ?? 0) === 0
+                  ? '天邪鬼就绪'
+                  : `天邪鬼冷却 ${combat.contraryCooldown}回合`}
                 {(combat.reversedStrengthGained ?? 0) > 0
                   ? ` · 力+${combat.reversedStrengthGained}/10`
                   : ''}
@@ -437,7 +439,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
             {(combat.playerStatuses.substitute ?? 0) > 0 && (
               <span
                 className="status-chip frost"
-                title="每层替身完整抵挡 1 段敌方攻击；存在时免疫敌方施加的虚弱/易伤（最多 2 层）"
+                title="每层替身最多抵挡 12 点单段伤害（超出穿透）；存在时免疫敌方施加的虚弱/易伤（最多 2 层）"
               >
                 🧸 替身 {combat.playerStatuses.substitute}/2
               </span>

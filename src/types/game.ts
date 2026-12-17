@@ -124,6 +124,13 @@ export interface CardValues {
   delayedPhantomDmg?: number;
   destinyBond?: boolean;
   netherGateDmg?: number;
+  sleepBonusDouble?: boolean;
+  bonusDmgPerStatusType?: number;
+  doubleIfIntangible?: boolean;
+  bonusPerStatusStack?: number;
+  bonusPerStatusStackCap?: number;
+  detonateStatus?: boolean;
+  detonateAllIfIntangible?: boolean;
   // Psychic / Mewtwo mechanics
   scry?: number;
   psyPower?: number;
@@ -165,6 +172,7 @@ export interface CardDefinition {
   id: string;
   name: string;
   pool: CardPoolId;
+  extraPools?: CardPoolId[];
   element: PokemonType;
   cardType: CardType;
   rarity: CardRarity;
@@ -263,6 +271,11 @@ export interface PokemonStage {
   cursedGhostBonus?: number;
   startEnemyCurse?: number;
   intangibleEveryNTurns?: number;
+  intangibleStatusDmgBonusPct?: number;
+  intangibleEntryCurse?: number;
+  intangibleEntryDetonateDots?: boolean;
+  intangibleEntryCurseDmgPerStack?: number;
+  intangibleAttackHeal?: number;
   // Psychic / Mewtwo line ability
   turnStartPsyPower?: number;
   scryDiscardBlock?: number;
@@ -270,6 +283,7 @@ export interface PokemonStage {
   suppressBonus?: number;
   // Snivy / Serperior line ability & Terastal
   reversalsPerTurn?: number;
+  contraryCooldownTurns?: number;
   reversalBonus?: number;
   startSubstitute?: number;
   isTerastal?: boolean;
@@ -456,6 +470,7 @@ export interface CombatState {
   psychoCutDrawnThisTurn?: boolean;
   absoluteDominionUsed?: boolean;
   reversalsUsedThisTurn?: number;
+  contraryCooldown?: number;
   reversedStrengthGained?: number;
   energyReversalUsedThisTurn?: boolean;
   reversalDrawTriggeredThisTurn?: boolean;

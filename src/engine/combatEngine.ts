@@ -18,6 +18,7 @@ import { createEmptyStatuses, nextUid, pickRandomDistinct, shuffle } from './uti
 
 export const MAX_WATER_PRESSURE = 5;
 export const MAX_SUBSTITUTE = 2;
+export const SUBSTITUTE_DAMAGE_CAP = 12;
 export const MAX_REVERSED_STRENGTH = 10;
 export const SHELL_ARMOR_CAP = 18;
 export const BASE_FROST_THRESHOLD = 6;
@@ -119,20 +120,85 @@ function hasAliveNoGuard(enemies?: EnemyInstance[]): boolean {
 }
 
 function isEnemyDebuffed(enemy: EnemyInstance): boolean {
+  return countEnemyDebuffTypes(enemy) > 0;
+}
+
+function countEnemyDebuffTypes(enemy: EnemyInstance): number {
   const s = enemy.statuses;
-  return (
-    (s.curse ?? 0) > 0 ||
-    s.burn > 0 ||
-    s.poison > 0 ||
-    s.leechSeed > 0 ||
-    s.frost > 0 ||
-    s.frozen > 0 ||
-    s.sleep > 0 ||
-    s.weak > 0 ||
-    s.vulnerable > 0 ||
-    (s.confused ?? 0) > 0 ||
-    (s.perishCount ?? 0) > 0
-  );
+  let count = 0;
+  if ((s.curse ?? 0) > 0) count += 1;
+  if (s.burn > 0) count += 1;
+  if (s.poison > 0) count += 1;
+  if (s.leechSeed > 0) count += 1;
+  if (s.frost > 0) count += 1;
+  if (s.frozen > 0) count += 1;
+  if (s.sleep > 0) count += 1;
+  if (s.weak > 0) count += 1;
+  if (s.vulnerable > 0) count += 1;
+  if ((s.confused ?? 0) > 0) count += 1;
+  if ((s.perishCount ?? 0) > 0) count += 1;
+  if ((s.suppression ?? 0) > 0) count += 1;
+  return count;
+}
+
+function triggerStatusDetonationOnEnemy(
+  enemy: EnemyInstance,
+  opts: {
+    triggerDots: boolean;
+    curseDmgPerStack: number;
+    clearCurse: boolean;
+  },
+  popups: FloatingPopup[],
+  log: CombatLogEntry[],
+  hitEnemyUids: string[]
+): { enemy: EnemyInstance; totalHpLost: number; triggered: boolean } {
+  let cur = enemy;
+  let totalHpLost = 0;
+  let triggered = false;
+
+  if (opts.triggerDots && cur.hp > 0 && cur.statuses.burn > 0) {
+    const burnDmg = cur.statuses.burn;
+    const res = dealDamageToEnemy(cur, burnDmg, popups, log, {
+      popupLabel: `🔥 引爆 -${burnDmg}`,
+      color: '#fb923c',
+    });
+    cur = res.enemy;
+    totalHpLost += res.hpLost;
+    hitEnemyUids.push(cur.uid);
+    triggered = true;
+  }
+
+  if (opts.triggerDots && cur.hp > 0 && cur.statuses.poison > 0) {
+    const poisonDmg = cur.statuses.poison;
+    const res = dealDamageToEnemy(cur, poisonDmg, popups, log, {
+      ignoreBlock: true,
+      popupLabel: `☠️ 引爆 -${poisonDmg}`,
+      color: '#c084fc',
+    });
+    cur = res.enemy;
+    totalHpLost += res.hpLost;
+    hitEnemyUids.push(cur.uid);
+    triggered = true;
+  }
+
+  if (cur.hp > 0 && (cur.statuses.curse ?? 0) > 0 && opts.curseDmgPerStack > 0) {
+    const stacks = cur.statuses.curse;
+    const curseDmg = stacks * opts.curseDmgPerStack;
+    if (opts.clearCurse) {
+      cur.statuses.curse = 0;
+    }
+    const res = dealDamageToEnemy(cur, curseDmg, popups, log, {
+      ignoreBlock: true,
+      popupLabel: `👻 诅咒引爆 -${curseDmg}`,
+      color: '#e879f9',
+    });
+    cur = res.enemy;
+    totalHpLost += res.hpLost;
+    hitEnemyUids.push(cur.uid);
+    triggered = true;
+  }
+
+  return { enemy: cur, totalHpLost, triggered };
 }
 
 function applyCurseToEnemy(
@@ -242,17 +308,7 @@ function exhaustCardsWithHooks(
       }
     }
 
-    // 携带道具「灵界之布」：每回合首次消耗卡牌时抽 1 张牌
-    if (duringPlayerTurn && !nextExhaustedThisTurn && items.includes('reaper_cloth')) {
-      nextExhaustedThisTurn = true;
-      bonusDraws += 1;
-      popups.push({
-        id: nextEventId(),
-        targetId: 'player',
-        text: '🧥 灵界之布 +1牌',
-        color: '#c084fc',
-      });
-    }
+    // （灵界之布已改为进入「隐形」回合时触发抽牌+回费，不再绑定消耗）
   }
 
   return {
@@ -687,9 +743,14 @@ export function computeCardDamage(
     return vals.fixedTrueDamage;
   }
 
-  // 怨恨：清空全部诅咒，每层固定 3 点真伤
+  // 怨恨：引爆全部诅咒（每层 3 真伤）并额外触发灼烧与剧毒各 1 次
   if (vals.consumeCurseDmgPerStack !== undefined) {
-    return (targetEnemy?.statuses.curse ?? 0) * vals.consumeCurseDmgPerStack;
+    const cursePart = (targetEnemy?.statuses.curse ?? 0) * vals.consumeCurseDmgPerStack;
+    const dotPart =
+      vals.detonateStatus && targetEnemy
+        ? targetEnemy.statuses.burn + targetEnemy.statuses.poison
+        : 0;
+    return cursePart + dotPart;
   }
 
   // 王蛇绞杀：目标生命低于 40% 时触发处刑真伤（不吃力量/虚弱/易伤，对 Boss 有上限）
@@ -725,6 +786,20 @@ export function computeCardDamage(
       vals.bonusPerExhaustCap !== undefined
         ? Math.min(vals.bonusPerExhaustCap, rawBonus)
         : rawBonus;
+  }
+
+  if (vals.bonusPerStatusStack && targetEnemy) {
+    const statusStacks =
+      (targetEnemy.statuses.curse ?? 0) + targetEnemy.statuses.burn + targetEnemy.statuses.poison;
+    const rawBonus = statusStacks * vals.bonusPerStatusStack;
+    dmg +=
+      vals.bonusPerStatusStackCap !== undefined
+        ? Math.min(vals.bonusPerStatusStackCap, rawBonus)
+        : rawBonus;
+  }
+
+  if (vals.bonusDmgPerStatusType && targetEnemy) {
+    dmg += countEnemyDebuffTypes(targetEnemy) * vals.bonusDmgPerStatusType;
   }
 
   if (vals.damagePerCardPlayed) {
@@ -808,6 +883,23 @@ export function computeCardDamage(
 
   if (vals.doubleIfDebuffed && targetEnemy && isEnemyDebuffed(targetEnemy)) {
     dmg *= 2;
+  }
+
+  if (vals.sleepBonusDouble && targetEnemy && targetEnemy.statuses.sleep > 0) {
+    dmg *= 2;
+  }
+
+  if (vals.doubleIfIntangible && (combat.playerStatuses.intangible ?? 0) > 0) {
+    dmg *= 2;
+  }
+
+  if (
+    (stage.intangibleStatusDmgBonusPct ?? 0) > 0 &&
+    (combat.playerStatuses.intangible ?? 0) > 0 &&
+    targetEnemy &&
+    isEnemyDebuffed(targetEnemy)
+  ) {
+    dmg = Math.round(dmg * (1 + stage.intangibleStatusDmgBonusPct! / 100));
   }
 
   if (
@@ -1225,8 +1317,17 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     }
   }
 
+  // 鬼斯-耿鬼线：进战斗第 1 回合自带「隐形」！
+  const startsIntangible = (stage.intangibleEveryNTurns ?? 0) > 0;
+  if (startsIntangible) {
+    playerStatuses.intangible = (playerStatuses.intangible ?? 0) + 1;
+  }
+  const reaperStartBonus = startsIntangible && run.items.includes('reaper_cloth') ? 1 : 0;
+
   const initialDrawCount =
-    (run.items.includes('quick_claw') ? 7 : 5) + (stage.turnStartExtraDraw ?? 0);
+    (run.items.includes('quick_claw') ? 7 : 5) +
+    (stage.turnStartExtraDraw ?? 0) +
+    reaperStartBonus;
   const shuffledDeck = shuffle(run.deck.map((c) => ({ ...c })));
   const drawn = drawCards(shuffledDeck, [], [], initialDrawCount);
   const popups: FloatingPopup[] = [];
@@ -1271,6 +1372,36 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
 
   applyEnemyEntryPassives(enemies, drawn.discardPile, popups, log);
   applyPlayerStageEntryEffects(enemies, stage, run.items, popups, log);
+
+  if (startsIntangible) {
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: '👻 开局隐形!',
+      color: '#c084fc',
+    });
+    if ((stage.intangibleEntryCurse ?? 0) > 0) {
+      for (const enemy of enemies) {
+        if (enemy.hp > 0) {
+          applyCurseToEnemy(enemy, stage.intangibleEntryCurse!, run.items, popups);
+        }
+      }
+    }
+    if (reaperStartBonus > 0) {
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: '🧥 灵界之布 +1牌 +1费',
+        color: '#c084fc',
+      });
+    }
+    log.push({
+      id: nextEventId(),
+      text: `👻 ${stage.name}【${stage.abilityName}】发动：第 1 回合自带「隐形」，全场敌人获得诅咒${reaperStartBonus > 0 ? '，灵界之布额外抽 1 牌并 +1 能量' : ''}！`,
+      tone: 'block',
+    });
+  }
+
   applyOnDrawCardEffects(drawn.newlyDrawn, playerStatuses, run.items, popups, log);
   const mindReadInit = applyMewtwoMindReadDiscard(
     enemies,
@@ -1282,7 +1413,7 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
 
   return {
     turn: 1,
-    energy: 3,
+    energy: 3 + reaperStartBonus,
     maxEnergy: 3,
     playerBlock: startBlock,
     playerStatuses,
@@ -1301,6 +1432,7 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     psychoCutDrawnThisTurn: false,
     absoluteDominionUsed: false,
     reversalsUsedThisTurn: 0,
+    contraryCooldown: 0,
     reversedStrengthGained: 0,
     energyReversalUsedThisTurn: false,
     reversalDrawTriggeredThisTurn: false,
@@ -1773,6 +1905,7 @@ export function playCardInCombat(
   let psychoCutDrawnThisTurn = Boolean(combat.psychoCutDrawnThisTurn);
   let absoluteDominionUsed = Boolean(combat.absoluteDominionUsed);
   let reversalsUsedThisTurn = combat.reversalsUsedThisTurn ?? 0;
+  let contraryCooldown = combat.contraryCooldown ?? 0;
   let reversedStrengthGained = combat.reversedStrengthGained ?? 0;
   let energyReversalUsedThisTurn = Boolean(combat.energyReversalUsedThisTurn);
   let reversalDrawTriggeredThisTurn = Boolean(combat.reversalDrawTriggeredThisTurn);
@@ -1786,6 +1919,10 @@ export function playCardInCombat(
   let pendingPhantomStrike = combat.pendingPhantomStrike ?? null;
   let pendingScry: CombatState['pendingScry'] = null;
   const anyEnemySleeping = enemies.some((e) => e.hp > 0 && e.statuses.sleep > 0);
+  const targetSleepingBeforePlay = Boolean(
+    resolvedTargetUid &&
+      enemies.some((e) => e.uid === resolvedTargetUid && e.hp > 0 && e.statuses.sleep > 0)
+  );
 
   // 1. Self HP loss (Flare Blitz / Belly Drum)
   if (vals.selfDamage && nextHp > 1) {
@@ -1799,15 +1936,16 @@ export function playCardInCombat(
     });
   }
 
-  // 2. Direct Heal (Roost / Synthesis)
+  // 2. Direct Heal (Roost / Synthesis / Dream Eater)
   if (vals.heal) {
+    const baseHeal = vals.sleepBonusDouble && targetSleepingBeforePlay ? vals.heal * 2 : vals.heal;
     const bonusHeal =
       (def.element === 'grass' || def.element === 'poison') &&
       run.items.includes('miracle_seed')
         ? 1
         : 0;
     const hRes = applyPlayerHeal(
-      vals.heal + bonusHeal,
+      baseHeal + bonusHeal,
       nextHp,
       run.maxHp,
       playerBlock,
@@ -2461,21 +2599,24 @@ export function playCardInCombat(
       totalHpDealtForLifesteal += res.hpLost;
     } else if (vals.consumeCurseDmgPerStack !== undefined) {
       resolvedDirectAttack = true;
-      const curseStacks = enemies[idx].statuses.curse ?? 0;
-      if (curseStacks > 0) {
-        hitEnemyUids.push(enemies[idx].uid);
-        enemies[idx].statuses.curse = 0;
-        const dmg = curseStacks * vals.consumeCurseDmgPerStack;
-        const res = dealDamageToEnemy(enemies[idx], dmg, popups, log, {
-          ignoreBlock: true,
-          popupLabel: `👻 -${dmg} 怨恨`,
-          color: '#c084fc',
-        });
-        enemies[idx] = res.enemy;
-        totalHpDealtForLifesteal += res.hpLost;
+      const keepCurse = (playerStatuses.intangible ?? 0) > 0;
+      const detRes = triggerStatusDetonationOnEnemy(
+        enemies[idx],
+        {
+          triggerDots: Boolean(vals.detonateStatus),
+          curseDmgPerStack: vals.consumeCurseDmgPerStack,
+          clearCurse: !keepCurse,
+        },
+        popups,
+        log,
+        hitEnemyUids
+      );
+      enemies[idx] = detRes.enemy;
+      totalHpDealtForLifesteal += detRes.totalHpLost;
+      if (detRes.triggered) {
         log.push({
           id: nextEventId(),
-          text: `👻「${def.name}」引爆了 ${enemies[idx].name} 身上全部 ${curseStacks} 层诅咒，造成 ${dmg} 点真实伤害！`,
+          text: `👻「${def.name}」引爆了 ${enemies[idx].name} 身上的异常状态${keepCurse ? '（隐形回合保留全部诅咒）' : ''}！`,
           tone: 'damage',
         });
       }
@@ -2779,6 +2920,54 @@ export function playCardInCombat(
     }
   }
 
+  // 噩梦降临：若当前处于「隐形」，立刻引爆全场所有异常状态 1 次（不消层数）！
+  if (vals.detonateAllIfIntangible && (playerStatuses.intangible ?? 0) > 0) {
+    const curseMult = Math.max(2, stage.intangibleEntryCurseDmgPerStack ?? 2);
+    let detonatedAny = false;
+    for (let i = 0; i < enemies.length; i++) {
+      if (enemies[i].hp > 0) {
+        const detRes = triggerStatusDetonationOnEnemy(
+          enemies[i],
+          { triggerDots: true, curseDmgPerStack: curseMult, clearCurse: false },
+          popups,
+          log,
+          hitEnemyUids
+        );
+        enemies[i] = detRes.enemy;
+        if (detRes.triggered) detonatedAny = true;
+      }
+    }
+    if (detonatedAny) {
+      log.push({
+        id: nextEventId(),
+        text: `🌑「${def.name}」在隐形回合触发共鸣：立刻引爆了全场所有灼烧、剧毒与诅咒！`,
+        tone: 'damage',
+      });
+    }
+  }
+
+  // Mega 耿鬼特性：隐形回合内每次打出攻击牌额外回复 2 HP！
+  if (
+    def.cardType === 'attack' &&
+    (stage.intangibleAttackHeal ?? 0) > 0 &&
+    (playerStatuses.intangible ?? 0) > 0
+  ) {
+    const hRes = applyPlayerHeal(
+      stage.intangibleAttackHeal!,
+      nextHp,
+      run.maxHp,
+      playerBlock,
+      enemies,
+      stage,
+      popups,
+      log,
+      hitEnemyUids
+    );
+    nextHp = hRes.hp;
+    playerBlock = hRes.playerBlock;
+    enemies = hRes.enemies;
+  }
+
   // Consume Focus Energy after an attack card resolves
   if (resolvedDirectAttack && (playerStatuses.nextAttackBonusPct ?? 0) > 0) {
     playerStatuses.nextAttackBonusPct = 0;
@@ -2806,9 +2995,10 @@ export function playCardInCombat(
     playerStatuses.waterPressure = 0;
   }
 
-  // 【逆转】结算：仅对带 reverse 关键词的卡牌生效（天邪鬼特性）
+  // 【逆转】结算：仅对带 reverse 关键词的卡牌生效（天邪鬼冷却充能制：4 / 3 / 2 / 2 回合冷却）
   if (vals.reverse) {
-    const maxRev = stage.reversalsPerTurn ?? 0;
+    const cdTurns = stage.contraryCooldownTurns ?? 0;
+    const canTriggerContrary = cdTurns > 0 && contraryCooldown === 0;
     const triggerKingsRockDraw = () => {
       if (!reversalDrawTriggeredThisTurn && run.items.includes('kings_rock')) {
         reversalDrawTriggeredThisTurn = true;
@@ -2823,8 +3013,9 @@ export function playCardInCombat(
     };
 
     if (vals.reverse.strengthLoss && vals.reverse.strengthLoss > 0) {
-      if (maxRev > 0 && reversalsUsedThisTurn < maxRev) {
+      if (canTriggerContrary) {
         reversalsUsedThisTurn += 1;
+        contraryCooldown = cdTurns;
         const rawGain = vals.reverse.strengthLoss + (stage.reversalBonus ?? 0);
         const remainingCap = Math.max(0, MAX_REVERSED_STRENGTH - reversedStrengthGained);
         const actualGain = Math.min(rawGain, remainingCap);
@@ -2839,7 +3030,7 @@ export function playCardInCombat(
           });
           log.push({
             id: nextEventId(),
-            text: `🔄【${stage.abilityName}】逆转生效：力量 +${actualGain}（本战累计 ${reversedStrengthGained}/${MAX_REVERSED_STRENGTH}）！`,
+            text: `🔄【${stage.abilityName}】逆转生效：力量 +${actualGain}（本战累计 ${reversedStrengthGained}/${MAX_REVERSED_STRENGTH}，进入 ${cdTurns} 回合冷却）！`,
             tone: 'system',
           });
         } else {
@@ -2851,7 +3042,7 @@ export function playCardInCombat(
           });
           log.push({
             id: nextEventId(),
-            text: `🔄【${stage.abilityName}】已抵消力量下降（单场逆转力量已达 +${MAX_REVERSED_STRENGTH} 上限）。`,
+            text: `🔄【${stage.abilityName}】已抵消力量下降（单场逆转力量已达 +${MAX_REVERSED_STRENGTH} 上限，进入 ${cdTurns} 回合冷却）。`,
             tone: 'system',
           });
         }
@@ -2866,15 +3057,16 @@ export function playCardInCombat(
         });
         log.push({
           id: nextEventId(),
-          text: `⬇️「${def.name}」的负面效果生效：你失去了 ${vals.reverse.strengthLoss} 点力量！`,
+          text: `⬇️ 天邪鬼冷却中：「${def.name}」使你失去了 ${vals.reverse.strengthLoss} 点力量！`,
           tone: 'damage',
         });
       }
     }
 
     if (vals.reverse.nextTurnEnergyLoss && vals.reverse.nextTurnEnergyLoss > 0) {
-      if (maxRev > 0 && reversalsUsedThisTurn < maxRev && !energyReversalUsedThisTurn) {
+      if (canTriggerContrary) {
         reversalsUsedThisTurn += 1;
+        contraryCooldown = cdTurns;
         energyReversalUsedThisTurn = true;
         playerStatuses.nextTurnEnergy += vals.reverse.nextTurnEnergyLoss;
         popups.push({
@@ -2885,7 +3077,7 @@ export function playCardInCombat(
         });
         log.push({
           id: nextEventId(),
-          text: `🔄【${stage.abilityName}】逆转生效：下回合能量 +${vals.reverse.nextTurnEnergyLoss}！`,
+          text: `🔄【${stage.abilityName}】逆转生效：下回合能量 +${vals.reverse.nextTurnEnergyLoss}（进入 ${cdTurns} 回合冷却）！`,
           tone: 'system',
         });
         triggerKingsRockDraw();
@@ -2899,7 +3091,7 @@ export function playCardInCombat(
         });
         log.push({
           id: nextEventId(),
-          text: `⬇️「${def.name}」的能量反噬生效：下回合能量 -${vals.reverse.nextTurnEnergyLoss}！`,
+          text: `⬇️ 天邪鬼冷却中：「${def.name}」使你下回合能量 -${vals.reverse.nextTurnEnergyLoss}！`,
           tone: 'damage',
         });
       }
@@ -3164,6 +3356,7 @@ export function playCardInCombat(
       psychoCutDrawnThisTurn,
       absoluteDominionUsed,
       reversalsUsedThisTurn,
+      contraryCooldown,
       reversedStrengthGained,
       energyReversalUsedThisTurn,
       reversalDrawTriggeredThisTurn,
@@ -3663,18 +3856,26 @@ export function endPlayerTurn(run: RunState): RunState {
             if (nextHp <= 0 || enemy.hp <= 0) break;
             let dmg = computeEnemyIntentDamage(enemy, playerStatuses, move, run.ascension, enemies);
 
-            // 替身抵挡：先于格挡与隐形结算，完整抵挡 1 段攻击（不触发凸凸头盔/同命/镜反），并触发翠绿王座！
+            // 替身抵挡：最多抵挡 12 点单段伤害（超出部分穿透至格挡/生命），受击触发翠绿王座！
             if ((playerStatuses.substitute ?? 0) > 0 && dmg > 0) {
               playerStatuses.substitute -= 1;
+              const blocked = Math.min(dmg, SUBSTITUTE_DAMAGE_CAP);
+              const spillover = dmg - blocked;
               popups.push({
                 id: nextEventId(),
                 targetId: 'player',
-                text: `🧸 替身挡下! (剩${playerStatuses.substitute})`,
+                text:
+                  spillover > 0
+                    ? `🧸 替身挡${blocked}/穿${spillover}`
+                    : `🧸 替身挡下 ${blocked}! (剩${playerStatuses.substitute})`,
                 color: '#10b981',
               });
               log.push({
                 id: nextEventId(),
-                text: `🧸「替身」完整抵挡了 ${enemy.name} 的这 1 段攻击（原伤害 ${dmg}）！`,
+                text:
+                  spillover > 0
+                    ? `🧸「替身」抵挡了 ${blocked} 点伤害后破碎，剩余 ${spillover} 点伤害穿透！`
+                    : `🧸「替身」完整抵挡了 ${enemy.name} 的这 1 段攻击（${blocked} 点）！`,
                 tone: 'block',
               });
 
@@ -3722,7 +3923,10 @@ export function endPlayerTurn(run: RunState): RunState {
                   });
                 }
               }
-              continue;
+              if (spillover <= 0) {
+                continue;
+              }
+              dmg = spillover;
             }
 
             if ((playerStatuses.intangible ?? 0) > 0 && dmg > 1) {
@@ -4365,21 +4569,134 @@ export function endPlayerTurn(run: RunState): RunState {
   }
 
   const nextTurn = combat.turn + 1;
+  const nextContraryCooldown = Math.max(0, (combat.contraryCooldown ?? 0) - 1);
 
-  // 鬼斯线特性：每 5 / 4 / 3 / 3 回合自动获得 1 层「隐形」
-  if ((stage.intangibleEveryNTurns ?? 0) > 0 && nextTurn % stage.intangibleEveryNTurns! === 0) {
+  // 鬼斯-耿鬼线特性：固定第 1 回合及之后每 3 回合（1/4/7/10...）进入「隐形」回合并触发异常引爆！
+  let extraEnergyFromReaper = 0;
+  let extraDrawFromReaper = 0;
+  if (
+    (stage.intangibleEveryNTurns ?? 0) > 0 &&
+    (nextTurn - 1) % stage.intangibleEveryNTurns! === 0
+  ) {
     playerStatuses.intangible = (playerStatuses.intangible ?? 0) + 1;
     popups.push({
       id: nextEventId(),
       targetId: 'player',
-      text: '👻 特性隐形!',
+      text: '👻 隐形回合降临!',
       color: '#c084fc',
     });
+
+    if ((stage.intangibleEntryCurse ?? 0) > 0) {
+      for (let i = 0; i < enemies.length; i++) {
+        if (enemies[i].hp > 0) {
+          applyCurseToEnemy(enemies[i], stage.intangibleEntryCurse!, run.items, popups);
+        }
+      }
+    }
+
+    let entryDetonated = false;
+    if (
+      stage.intangibleEntryDetonateDots ||
+      (stage.intangibleEntryCurseDmgPerStack ?? 0) > 0
+    ) {
+      for (let i = 0; i < enemies.length; i++) {
+        if (enemies[i].hp > 0) {
+          const detRes = triggerStatusDetonationOnEnemy(
+            enemies[i],
+            {
+              triggerDots: Boolean(stage.intangibleEntryDetonateDots),
+              curseDmgPerStack: stage.intangibleEntryCurseDmgPerStack ?? 0,
+              clearCurse: false,
+            },
+            popups,
+            log,
+            hitEnemyUids
+          );
+          enemies[i] = detRes.enemy;
+          if (detRes.triggered) entryDetonated = true;
+        }
+      }
+    }
+
+    if (run.items.includes('reaper_cloth')) {
+      extraEnergyFromReaper = 1;
+      extraDrawFromReaper = 1;
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: '🧥 灵界之布 +1牌 +1费',
+        color: '#c084fc',
+      });
+    }
+
     log.push({
       id: nextEventId(),
-      text: `👻 ${stage.name}【${stage.abilityName}】触发（第 ${nextTurn} 回合）：自动获得 1 层「隐形」！`,
-      tone: 'block',
+      text: `👻 ${stage.name}【${stage.abilityName}】触发（第 ${nextTurn} 回合）：进入「隐形」回合${entryDetonated ? '，并自动引爆了全场异常状态' : ''}${extraEnergyFromReaper > 0 ? '，灵界之布 +1牌 +1费' : ''}！`,
+      tone: entryDetonated ? 'damage' : 'block',
     });
+
+    // 若隐形回合自动引爆击杀了敌人，立刻处理车轮换怪或胜利结算
+    const detEraseCtx = { drawPile, hand: [] as CardInstance[], discardPile, erasedCards };
+    const postDetRelay = maybeAdvanceTrainerRelay(
+      enemies,
+      relayRes.relayQueue,
+      relayRes.relayDefeated,
+      combat.relayTotal,
+      combat.trainerName,
+      run.ascension,
+      stage,
+      run.items,
+      discardPile,
+      popups,
+      log,
+      detEraseCtx
+    );
+    enemies = postDetRelay.enemies;
+    drawPile = detEraseCtx.drawPile;
+    discardPile = detEraseCtx.discardPile;
+    erasedCards = detEraseCtx.erasedCards;
+    relayRes.relayQueue = postDetRelay.relayQueue;
+    relayRes.relayDefeated = postDetRelay.relayDefeated;
+    if (postDetRelay.relayBanner) {
+      relayRes.relayBanner = postDetRelay.relayBanner;
+    }
+
+    const detClearedAll =
+      enemies.every((e) => e.hp <= 0) && relayRes.relayQueue.length === 0;
+    if (detClearedAll) {
+      nextHp = applyPostVictoryHeals(run, nextHp, log);
+      return {
+        ...run,
+        hp: nextHp,
+        stats: {
+          ...run.stats,
+          enemiesDefeated: run.stats.enemiesDefeated + newlyDefeated + 1,
+          elitesDefeated: run.stats.elitesDefeated + (combat.isEliteFight ? 1 : 0),
+        },
+        combat: {
+          ...combat,
+          enemies,
+          hand: [],
+          discardPile,
+          exhaustPile,
+          erasedCards,
+          playerBlock: 0,
+          focusSashUsed,
+          sitrusUsed,
+          phase: 'victory',
+          log: log.slice(-20),
+          popups,
+          relayQueue: relayRes.relayQueue,
+          relayDefeated: relayRes.relayDefeated,
+          relayBanner: relayRes.relayBanner,
+          lastAnimKey: combat.lastAnimKey + 1,
+          playerAnim: 'attack',
+          hitEnemyUids,
+          pendingSolarBeam: null,
+          pendingPhantomStrike: null,
+        },
+      };
+    }
   }
 
   // 念力回合末结算：保留至多 retainPsyPowerCap 层（超能过载保留 2 层），其余清空
@@ -4406,10 +4723,14 @@ export function endPlayerTurn(run: RunState): RunState {
     }
   }
 
-  const nextEnergy = Math.max(0, combat.maxEnergy + playerStatuses.nextTurnEnergy);
+  const nextEnergy = Math.max(
+    0,
+    combat.maxEnergy + playerStatuses.nextTurnEnergy + extraEnergyFromReaper
+  );
   playerStatuses.nextTurnEnergy = 0;
 
-  const drawCount = 5 + playerStatuses.tailwindDraw + (stage.turnStartExtraDraw ?? 0);
+  const drawCount =
+    5 + playerStatuses.tailwindDraw + (stage.turnStartExtraDraw ?? 0) + extraDrawFromReaper;
   let nextDrawPile = drawPile;
   let nextDiscardPile = discardPile;
   let nextHand: CardInstance[] = [];
@@ -4477,6 +4798,7 @@ export function endPlayerTurn(run: RunState): RunState {
       psyPowerGainedThisTurn: nextPsyPowerGainedThisTurn,
       psychoCutDrawnThisTurn: false,
       reversalsUsedThisTurn: 0,
+      contraryCooldown: nextContraryCooldown,
       energyReversalUsedThisTurn: false,
       reversalDrawTriggeredThisTurn: false,
       cardsPlayedThisTurn: 0,

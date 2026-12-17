@@ -63,6 +63,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     id: 'will_o_wisp',
     name: '鬼火',
     pool: 'type:fire',
+    extraPools: ['type:ghost'],
     element: 'fire',
     cardType: 'skill',
     rarity: 'common',
@@ -1162,11 +1163,11 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     description: (u) => `0费衍生牌：造成 ${u ? 5 : 3} 点幽灵伤害。消耗。`,
   },
 
-  // --- 流派 A：亡魂 · 消耗流 ---
+  // --- 已退役的旧版亡魂消耗牌（保留定义以兼容旧存档，不进入掉落/商店池） ---
   shadow_sneak: {
     id: 'shadow_sneak',
     name: '影子偷袭',
-    pool: 'type:ghost',
+    pool: 'token',
     element: 'ghost',
     cardType: 'attack',
     rarity: 'common',
@@ -1181,7 +1182,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
   shadow_punch_card: {
     id: 'shadow_punch_card',
     name: '暗影拳',
-    pool: 'type:ghost',
+    pool: 'token',
     element: 'ghost',
     cardType: 'attack',
     rarity: 'common',
@@ -1224,7 +1225,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
   phantom_barrage: {
     id: 'phantom_barrage',
     name: '怨灵连击',
-    pool: 'signature:gastly',
+    pool: 'token',
     element: 'ghost',
     cardType: 'attack',
     rarity: 'uncommon',
@@ -1239,7 +1240,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
   soul_devour: {
     id: 'soul_devour',
     name: '灵魂吞噬',
-    pool: 'signature:gastly',
+    pool: 'token',
     element: 'ghost',
     cardType: 'skill',
     rarity: 'common',
@@ -1254,7 +1255,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
   double_team_ghost: {
     id: 'double_team_ghost',
     name: '影子分身',
-    pool: 'signature:gastly',
+    pool: 'token',
     element: 'ghost',
     cardType: 'skill',
     rarity: 'common',
@@ -1272,18 +1273,18 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     element: 'ghost',
     cardType: 'attack',
     rarity: 'uncommon',
-    archetypeTag: '亡魂',
+    archetypeTag: '诅咒',
     cost: 2,
     target: 'enemy',
-    base: { damage: 10, bonusPerExhaust: 2, bonusPerExhaustCap: 20 },
-    upgraded: { damage: 14, bonusPerExhaust: 2, bonusPerExhaustCap: 20 },
+    base: { damage: 12, bonusPerStatusStack: 1, bonusPerStatusStackCap: 24 },
+    upgraded: { damage: 16, bonusPerStatusStack: 1, bonusPerStatusStackCap: 24 },
     description: (u) =>
-      `造成 ${u ? 14 : 10} 点伤害；本场每有 1 点「亡魂」（已消耗牌），额外 +2 伤害（上限 +20）。`,
+      `造成 ${u ? 16 : 12} 点伤害；目标身上每有 1 层异常状态（诅咒+灼烧+剧毒），额外 +1 伤害（上限 +24）。`,
   },
   nether_gate_power: {
     id: 'nether_gate_power',
     name: '冥界之门',
-    pool: 'signature:gastly',
+    pool: 'token',
     element: 'ghost',
     cardType: 'power',
     rarity: 'uncommon',
@@ -1298,7 +1299,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
   poltergeist_card: {
     id: 'poltergeist_card',
     name: '灵骚',
-    pool: 'signature:gastly',
+    pool: 'token',
     element: 'ghost',
     cardType: 'attack',
     rarity: 'rare',
@@ -1309,6 +1310,57 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     upgraded: { exhaustAllOtherHandDmgPerCard: 9 },
     description: (u) =>
       `消耗手牌中所有其他牌，每消耗 1 张对目标造成 ${u ? 9 : 7} 点幽灵伤害！`,
+  },
+
+  // --- 新增：催眠术 + 食梦 + 噩梦降临 ---
+  hypnosis_card: {
+    id: 'hypnosis_card',
+    name: '催眠术',
+    pool: 'signature:gastly',
+    element: 'ghost',
+    cardType: 'skill',
+    rarity: 'common',
+    archetypeTag: '催眠',
+    icon: '💤',
+    cost: 1,
+    target: 'enemy',
+    base: { block: 4, sleepTurns: 2 },
+    upgraded: { block: 6, sleepTurns: 3 },
+    description: (u) =>
+      `获得 ${u ? 6 : 4} 点格挡，使目标陷入最多 ${u ? 3 : 2} 回合「睡眠」（受任何伤害惊醒）。`,
+  },
+  dream_eater_card: {
+    id: 'dream_eater_card',
+    name: '食梦',
+    pool: 'signature:gastly',
+    element: 'ghost',
+    cardType: 'attack',
+    rarity: 'uncommon',
+    archetypeTag: '催眠',
+    icon: '🌙',
+    cost: 1,
+    target: 'enemy',
+    base: { damage: 10, heal: 4, sleepBonusDouble: true },
+    upgraded: { damage: 14, heal: 6, sleepBonusDouble: true },
+    description: (u) =>
+      `造成 ${u ? 14 : 10} 点伤害并回复 ${u ? 6 : 4} 点生命；若目标处于「睡眠」，本次伤害与回复量全部翻倍！`,
+  },
+  nightmare_descent_card: {
+    id: 'nightmare_descent_card',
+    name: '噩梦降临',
+    pool: 'signature:gastly',
+    element: 'ghost',
+    cardType: 'skill',
+    rarity: 'rare',
+    archetypeTag: '诅咒',
+    icon: '🌑',
+    cost: 2,
+    target: 'all_enemies',
+    exhaust: true,
+    base: { curse: 2, burn: 2, poison: 1, detonateAllIfIntangible: true },
+    upgraded: { curse: 3, burn: 3, poison: 2, detonateAllIfIntangible: true },
+    description: (u) =>
+      `对所有敌人施加 ${u ? 3 : 2} 层「诅咒」、${u ? 3 : 2} 层「灼烧」与 ${u ? 2 : 1} 层「剧毒」；若当前处于「隐形」，立刻引爆全场异常 1 次！消耗。`,
   },
 
   // --- 流派 B：诅咒 · 收割流 ---
@@ -1365,10 +1417,10 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     archetypeTag: '诅咒',
     cost: 1,
     target: 'enemy',
-    base: { damage: 7, doubleIfDebuffed: true },
-    upgraded: { damage: 10, doubleIfDebuffed: true },
+    base: { damage: 8, bonusDmgPerStatusType: 5, doubleIfIntangible: true },
+    upgraded: { damage: 11, bonusDmgPerStatusType: 7, doubleIfIntangible: true },
     description: (u) =>
-      `造成 ${u ? 10 : 7} 点伤害；若目标带有任意负面状态（诅咒/虚弱/易伤/混乱等），伤害翻倍！`,
+      `造成 ${u ? 11 : 8} 点伤害，目标每有 1 种不同异常状态额外 +${u ? 7 : 5} 伤；若当前处于「隐形」，最终伤害翻倍！`,
   },
   spite_card: {
     id: 'spite_card',
@@ -1381,9 +1433,10 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     cost: 1,
     upgradedCost: 0,
     target: 'enemy',
-    base: { consumeCurseDmgPerStack: 3 },
-    upgraded: { consumeCurseDmgPerStack: 3 },
-    description: () => `清空目标全部「诅咒」，每层造成 3 点无视格挡的真实伤害！`,
+    base: { consumeCurseDmgPerStack: 3, detonateStatus: true },
+    upgraded: { consumeCurseDmgPerStack: 3, detonateStatus: true },
+    description: () =>
+      `引爆目标全部「诅咒」（每层 3 真伤）并额外触发其「灼烧」「剧毒」各 1 次；若处于「隐形」，引爆后不清空诅咒！`,
   },
   perish_song_card: {
     id: 'perish_song_card',
@@ -1407,7 +1460,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
   scary_face_card: {
     id: 'scary_face_card',
     name: '鬼面',
-    pool: 'type:ghost',
+    pool: 'token',
     element: 'ghost',
     cardType: 'skill',
     rarity: 'common',
@@ -1454,7 +1507,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
   nasty_plot_card: {
     id: 'nasty_plot_card',
     name: '诡计',
-    pool: 'signature:gastly',
+    pool: 'token',
     element: 'ghost',
     cardType: 'skill',
     rarity: 'uncommon',
@@ -1904,7 +1957,24 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     base: { selfDamage: 6, substitute: 1 },
     upgraded: { selfDamage: 4, substitute: 1 },
     description: (u) =>
-      `失去 ${u ? 4 : 6} 点生命，获得 1 层「替身」（上限 2 层，抵挡下一段敌方攻击并免疫敌方施加的虚弱/易伤）。`,
+      `失去 ${u ? 4 : 6} 点生命，获得 1 层「替身」（上限 2 层，最多抵挡 12 点单段伤害、超出穿透，且免疫敌方施加的虚弱/易伤）。`,
+  },
+  grass_decoy: {
+    id: 'grass_decoy',
+    name: '青草诱饵',
+    pool: 'signature:snivy',
+    element: 'grass',
+    cardType: 'skill',
+    rarity: 'uncommon',
+    archetypeTag: '替身',
+    icon: '🌿',
+    cost: 1,
+    target: 'enemy',
+    exhaust: true,
+    base: { substitute: 1, leechSeed: 1, leechSeedTurns: 3 },
+    upgraded: { substitute: 1, leechSeed: 2, leechSeedTurns: 3 },
+    description: (u) =>
+      `不扣血获得 1 层「替身」，并对目标种植 ${u ? 2 : 1} 层「寄生种子」（持续 3 回合）。消耗。`,
   },
   emerald_throne: {
     id: 'emerald_throne',
@@ -1919,10 +1989,10 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     upgradedCost: 0,
     target: 'self',
     exhaust: true,
-    base: { subTriggersLeechDrain: true },
-    upgraded: { subTriggersLeechDrain: true },
+    base: { substitute: 1, subTriggersLeechDrain: true },
+    upgraded: { substitute: 1, subTriggersLeechDrain: true },
     description: () =>
-      `【能力】每当「替身」抵挡 1 次敌方攻击，所有带「寄生种子」的敌人立刻被额外吸取 1 次（不耗种子回合）。消耗。`,
+      `【能力】立刻获得 1 层「替身」；今后每当「替身」抵挡敌方攻击，所有带「寄生种子」的敌人立刻被额外吸取 1 次（不耗种子回合）。消耗。`,
   },
 
   // --- 流派 C：绞杀 · 处刑流 ---
@@ -1989,7 +2059,7 @@ export function getCardDef(defId: string): CardDefinition {
 export function getCardsByPools(pools: string[], excludeStarter = true): CardDefinition[] {
   return Object.values(CARD_DEFINITIONS).filter(
     (c) =>
-      pools.includes(c.pool) &&
+      (pools.includes(c.pool) || Boolean(c.extraPools?.some((p) => pools.includes(p)))) &&
       (!excludeStarter || (c.rarity !== 'starter' && c.rarity !== 'status'))
   );
 }
