@@ -17,9 +17,17 @@ import {
 import { createEmptyStatuses, nextUid, pickRandomDistinct, shuffle } from './utils';
 
 export const MAX_WATER_PRESSURE = 5;
+export const MAX_SUBSTITUTE = 2;
+export const MAX_REVERSED_STRENGTH = 10;
 export const SHELL_ARMOR_CAP = 18;
 export const BASE_FROST_THRESHOLD = 6;
 export const FROST_THRESHOLD_STEP = 2;
+
+function applyBigRootBonus(baseHeal: number, items: string[]): number {
+  if (baseHeal <= 0) return 0;
+  if (!items.includes('big_root')) return baseHeal;
+  return Math.max(baseHeal + 1, Math.ceil(baseHeal * 1.3));
+}
 
 export function getFrostThreshold(enemy: EnemyInstance): number {
   return BASE_FROST_THRESHOLD + (enemy.statuses.freezeCount ?? 0) * FROST_THRESHOLD_STEP;
@@ -436,7 +444,9 @@ function translatePlayerCardToMirrorMove(card: CardInstance): EnemyMove | null {
     vals.waterPressurePerTurn ||
     vals.netherGateDmg ||
     vals.suppress ||
-    vals.suppressAllEnemies;
+    vals.suppressAllEnemies ||
+    vals.substitute ||
+    vals.subTriggersLeechDrain;
 
   if (hasDefenseOrBuff) {
     const block = vals.doubleBlock
@@ -577,6 +587,12 @@ function createMirrorBossEnemy(run: RunState): EnemyInstance {
       icon: '🔮',
       desc: '每回合开始自动生成 12 点念力护盾',
     },
+    snivy: {
+      id: 'multiscale',
+      name: '镜像王蛇鳞片',
+      icon: '🐍',
+      desc: '每回合受到的第 1 次伤害减半！',
+    },
   };
 
   const passive = passiveByLine[run.pokemonLineId] ?? passiveByLine.mewtwo;
@@ -674,6 +690,18 @@ export function computeCardDamage(
   // 怨恨：清空全部诅咒，每层固定 3 点真伤
   if (vals.consumeCurseDmgPerStack !== undefined) {
     return (targetEnemy?.statuses.curse ?? 0) * vals.consumeCurseDmgPerStack;
+  }
+
+  // 王蛇绞杀：目标生命低于 40% 时触发处刑真伤（不吃力量/虚弱/易伤，对 Boss 有上限）
+  if (
+    vals.executeBelowPct !== undefined &&
+    targetEnemy &&
+    targetEnemy.hp > 0 &&
+    targetEnemy.hp / targetEnemy.maxHp < vals.executeBelowPct
+  ) {
+    return targetEnemy.isBoss && vals.executeBossCap !== undefined
+      ? Math.min(targetEnemy.hp, vals.executeBossCap)
+      : targetEnemy.hp;
   }
 
   const isPoltergeist = vals.exhaustAllOtherHandDmgPerCard !== undefined;
@@ -779,6 +807,14 @@ export function computeCardDamage(
   }
 
   if (vals.doubleIfDebuffed && targetEnemy && isEnemyDebuffed(targetEnemy)) {
+    dmg *= 2;
+  }
+
+  if (
+    vals.bonusIfTargetAboveHalf &&
+    targetEnemy &&
+    targetEnemy.hp / targetEnemy.maxHp > 0.5
+  ) {
     dmg *= 2;
   }
 
@@ -1118,6 +1154,9 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
   if (stage.startStrength > 0) {
     playerStatuses.strength += stage.startStrength;
   }
+  if ((stage.startSubstitute ?? 0) > 0) {
+    playerStatuses.substitute = Math.min(MAX_SUBSTITUTE, stage.startSubstitute!);
+  }
   if (run.items.includes('muscle_band')) {
     playerStatuses.strength += 2;
   }
@@ -1203,6 +1242,14 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     );
     psyPowerGainedThisTurn = gp.psyPowerGainedThisTurn;
   }
+  if ((stage.startSubstitute ?? 0) > 0) {
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: `🧸 太晶替身 +${playerStatuses.substitute}`,
+      color: '#10b981',
+    });
+  }
   if (run.items.includes('mind_plate')) {
     for (const enemy of enemies) {
       applySuppressionToEnemy(enemy, 2, stage, popups);
@@ -1253,6 +1300,10 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     psyPowerGainedThisTurn,
     psychoCutDrawnThisTurn: false,
     absoluteDominionUsed: false,
+    reversalsUsedThisTurn: 0,
+    reversedStrengthGained: 0,
+    energyReversalUsedThisTurn: false,
+    reversalDrawTriggeredThisTurn: false,
     cardsPlayedThisTurn: 0,
     focusSashUsed: false,
     sitrusUsed: false,
@@ -1721,8 +1772,13 @@ export function playCardInCombat(
   let psyPowerGainedThisTurn = Boolean(combat.psyPowerGainedThisTurn);
   let psychoCutDrawnThisTurn = Boolean(combat.psychoCutDrawnThisTurn);
   let absoluteDominionUsed = Boolean(combat.absoluteDominionUsed);
+  let reversalsUsedThisTurn = combat.reversalsUsedThisTurn ?? 0;
+  let reversedStrengthGained = combat.reversedStrengthGained ?? 0;
+  let energyReversalUsedThisTurn = Boolean(combat.energyReversalUsedThisTurn);
+  let reversalDrawTriggeredThisTurn = Boolean(combat.reversalDrawTriggeredThisTurn);
   let extraDrawFromExhaust = 0;
   let extraDrawFromPsy = 0;
+  let extraDrawFromReversal = 0;
   const cardsPlayedBefore = combat.cardsPlayedThisTurn;
   const nextCardsPlayed = cardsPlayedBefore + 1;
 
@@ -2187,6 +2243,34 @@ export function playCardInCombat(
   if (vals.waterPressurePerTurn) playerStatuses.waterPressurePerTurn += vals.waterPressurePerTurn;
   if (vals.venomMistPerTurn) playerStatuses.venomMist += vals.venomMistPerTurn;
   if (vals.ingrainRegen) playerStatuses.ingrain += vals.ingrainRegen;
+  if (vals.substitute) {
+    const beforeSub = playerStatuses.substitute ?? 0;
+    playerStatuses.substitute = Math.min(MAX_SUBSTITUTE, beforeSub + vals.substitute);
+    const gainedSub = playerStatuses.substitute - beforeSub;
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text:
+        gainedSub > 0
+          ? `🧸 +${gainedSub} 替身 (${playerStatuses.substitute}/${MAX_SUBSTITUTE})`
+          : `🧸 替身已满 (${MAX_SUBSTITUTE}/${MAX_SUBSTITUTE})`,
+      color: '#10b981',
+    });
+  }
+  if (vals.subTriggersLeechDrain) {
+    playerStatuses.emeraldThrone = (playerStatuses.emeraldThrone ?? 0) + 1;
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: '👑 翠绿王座激活!',
+      color: '#10b981',
+    });
+    log.push({
+      id: nextEventId(),
+      text: '👑「翠绿王座」激活：今后每当替身抵挡敌方攻击，将立刻额外触发全场寄生种子吸取！',
+      tone: 'system',
+    });
+  }
 
   // Delayed Phantom Force strike (NOT interrupted by attacks!)
   if (vals.delayedPhantomDmg && resolvedTargetUid) {
@@ -2395,6 +2479,30 @@ export function playCardInCombat(
           tone: 'damage',
         });
       }
+    } else if (
+      vals.executeBelowPct !== undefined &&
+      enemies[idx].hp > 0 &&
+      enemies[idx].hp / enemies[idx].maxHp < vals.executeBelowPct
+    ) {
+      resolvedDirectAttack = true;
+      hitEnemyUids.push(enemies[idx].uid);
+      const execDmg =
+        enemies[idx].isBoss && vals.executeBossCap !== undefined
+          ? Math.min(enemies[idx].hp, vals.executeBossCap)
+          : enemies[idx].hp;
+      const res = dealDamageToEnemy(enemies[idx], execDmg, popups, log, {
+        ignoreBlock: true,
+        ignorePassives: true,
+        popupLabel: `⚜️ 处刑 -${execDmg}!`,
+        color: '#10b981',
+      });
+      enemies[idx] = res.enemy;
+      totalHpDealtForLifesteal += res.hpLost;
+      log.push({
+        id: nextEventId(),
+        text: `⚜️「${def.name}」触发残血处刑！对 ${enemies[idx].name} 造成 ${execDmg} 点真实伤害！`,
+        tone: 'damage',
+      });
     } else if (
       vals.damage !== undefined ||
       vals.damageEqualToBlock ||
@@ -2643,6 +2751,15 @@ export function playCardInCombat(
       if (vals.vulnerable) {
         enemies[idx].statuses.vulnerable += vals.vulnerable;
       }
+      if (vals.bonusVulnIfSubstitute && (playerStatuses.substitute ?? 0) > 0) {
+        enemies[idx].statuses.vulnerable += vals.bonusVulnIfSubstitute;
+        popups.push({
+          id: nextEventId(),
+          targetId: enemies[idx].uid,
+          text: `👁️ 替身连携 +${vals.bonusVulnIfSubstitute} 易伤`,
+          color: '#10b981',
+        });
+      }
       if (vals.burnTriggerTimes) {
         const burnStacks = enemies[idx].statuses.burn;
         if (burnStacks > 0) {
@@ -2689,9 +2806,110 @@ export function playCardInCombat(
     playerStatuses.waterPressure = 0;
   }
 
+  // 【逆转】结算：仅对带 reverse 关键词的卡牌生效（天邪鬼特性）
+  if (vals.reverse) {
+    const maxRev = stage.reversalsPerTurn ?? 0;
+    const triggerKingsRockDraw = () => {
+      if (!reversalDrawTriggeredThisTurn && run.items.includes('kings_rock')) {
+        reversalDrawTriggeredThisTurn = true;
+        extraDrawFromReversal += 1;
+        popups.push({
+          id: nextEventId(),
+          targetId: 'player',
+          text: '👑 王者之证 +1牌',
+          color: '#facc15',
+        });
+      }
+    };
+
+    if (vals.reverse.strengthLoss && vals.reverse.strengthLoss > 0) {
+      if (maxRev > 0 && reversalsUsedThisTurn < maxRev) {
+        reversalsUsedThisTurn += 1;
+        const rawGain = vals.reverse.strengthLoss + (stage.reversalBonus ?? 0);
+        const remainingCap = Math.max(0, MAX_REVERSED_STRENGTH - reversedStrengthGained);
+        const actualGain = Math.min(rawGain, remainingCap);
+        if (actualGain > 0) {
+          playerStatuses.strength += actualGain;
+          reversedStrengthGained += actualGain;
+          popups.push({
+            id: nextEventId(),
+            targetId: 'player',
+            text: `🔄 天邪鬼 +${actualGain} 力量`,
+            color: '#10b981',
+          });
+          log.push({
+            id: nextEventId(),
+            text: `🔄【${stage.abilityName}】逆转生效：力量 +${actualGain}（本战累计 ${reversedStrengthGained}/${MAX_REVERSED_STRENGTH}）！`,
+            tone: 'system',
+          });
+        } else {
+          popups.push({
+            id: nextEventId(),
+            targetId: 'player',
+            text: `🔄 逆转力量已满 (+${MAX_REVERSED_STRENGTH})`,
+            color: '#10b981',
+          });
+          log.push({
+            id: nextEventId(),
+            text: `🔄【${stage.abilityName}】已抵消力量下降（单场逆转力量已达 +${MAX_REVERSED_STRENGTH} 上限）。`,
+            tone: 'system',
+          });
+        }
+        triggerKingsRockDraw();
+      } else {
+        playerStatuses.strength -= vals.reverse.strengthLoss;
+        popups.push({
+          id: nextEventId(),
+          targetId: 'player',
+          text: `⬇️ -${vals.reverse.strengthLoss} 力量`,
+          color: '#f87171',
+        });
+        log.push({
+          id: nextEventId(),
+          text: `⬇️「${def.name}」的负面效果生效：你失去了 ${vals.reverse.strengthLoss} 点力量！`,
+          tone: 'damage',
+        });
+      }
+    }
+
+    if (vals.reverse.nextTurnEnergyLoss && vals.reverse.nextTurnEnergyLoss > 0) {
+      if (maxRev > 0 && reversalsUsedThisTurn < maxRev && !energyReversalUsedThisTurn) {
+        reversalsUsedThisTurn += 1;
+        energyReversalUsedThisTurn = true;
+        playerStatuses.nextTurnEnergy += vals.reverse.nextTurnEnergyLoss;
+        popups.push({
+          id: nextEventId(),
+          targetId: 'player',
+          text: `🔄 天邪鬼 下回合+${vals.reverse.nextTurnEnergyLoss}费`,
+          color: '#10b981',
+        });
+        log.push({
+          id: nextEventId(),
+          text: `🔄【${stage.abilityName}】逆转生效：下回合能量 +${vals.reverse.nextTurnEnergyLoss}！`,
+          tone: 'system',
+        });
+        triggerKingsRockDraw();
+      } else {
+        playerStatuses.nextTurnEnergy -= vals.reverse.nextTurnEnergyLoss;
+        popups.push({
+          id: nextEventId(),
+          targetId: 'player',
+          text: `⬇️ 下回合-${vals.reverse.nextTurnEnergyLoss}费`,
+          color: '#f87171',
+        });
+        log.push({
+          id: nextEventId(),
+          text: `⬇️「${def.name}」的能量反噬生效：下回合能量 -${vals.reverse.nextTurnEnergyLoss}！`,
+          tone: 'damage',
+        });
+      }
+    }
+  }
+
   // Lifesteal heal (Giga Drain)
   if (vals.lifestealRatio && totalHpDealtForLifesteal > 0) {
-    const drainAmt = Math.max(1, Math.round(totalHpDealtForLifesteal * vals.lifestealRatio));
+    const rawDrain = Math.max(1, Math.round(totalHpDealtForLifesteal * vals.lifestealRatio));
+    const drainAmt = applyBigRootBonus(rawDrain, run.items);
     const hRes = applyPlayerHeal(
       drainAmt,
       nextHp,
@@ -2804,7 +3022,7 @@ export function playCardInCombat(
     });
   }
 
-  cardsToDraw += extraDrawFromExhaust + extraDrawFromPsy;
+  cardsToDraw += extraDrawFromExhaust + extraDrawFromPsy + extraDrawFromReversal;
 
   // 菊子·耿鬼【诅咒之躯】& Mega 超梦 Y【精神支配】：每当你打出 3 张牌，塞入污染牌！
   for (let i = 0; i < enemies.length; i++) {
@@ -2945,6 +3163,10 @@ export function playCardInCombat(
       psyPowerGainedThisTurn,
       psychoCutDrawnThisTurn,
       absoluteDominionUsed,
+      reversalsUsedThisTurn,
+      reversedStrengthGained,
+      energyReversalUsedThisTurn,
+      reversalDrawTriggeredThisTurn,
       cardsPlayedThisTurn: nextCardsPlayed,
       sitrusUsed,
       phase: nextPhase,
@@ -3438,8 +3660,71 @@ export function endPlayerTurn(run: RunState): RunState {
           }
           const hits = getEffectiveEnemyHits(enemy, move);
           for (let h = 0; h < hits; h++) {
-            if (nextHp <= 0) break;
+            if (nextHp <= 0 || enemy.hp <= 0) break;
             let dmg = computeEnemyIntentDamage(enemy, playerStatuses, move, run.ascension, enemies);
+
+            // 替身抵挡：先于格挡与隐形结算，完整抵挡 1 段攻击（不触发凸凸头盔/同命/镜反），并触发翠绿王座！
+            if ((playerStatuses.substitute ?? 0) > 0 && dmg > 0) {
+              playerStatuses.substitute -= 1;
+              popups.push({
+                id: nextEventId(),
+                targetId: 'player',
+                text: `🧸 替身挡下! (剩${playerStatuses.substitute})`,
+                color: '#10b981',
+              });
+              log.push({
+                id: nextEventId(),
+                text: `🧸「替身」完整抵挡了 ${enemy.name} 的这 1 段攻击（原伤害 ${dmg}）！`,
+                tone: 'block',
+              });
+
+              if ((playerStatuses.emeraldThrone ?? 0) > 0) {
+                let drainedAny = false;
+                for (let t = 0; t < playerStatuses.emeraldThrone; t++) {
+                  for (let j = 0; j < enemies.length; j++) {
+                    const targetE = j === i ? enemy : enemies[j];
+                    if (targetE.hp > 0 && targetE.statuses.leechSeed > 0) {
+                      drainedAny = true;
+                      const seedDrain = targetE.statuses.leechSeed;
+                      const dRes = dealDamageToEnemy(targetE, seedDrain, popups, log, {
+                        ignoreBlock: true,
+                        popupLabel: `👑🌱 -${seedDrain}`,
+                        color: '#10b981',
+                      });
+                      if (j === i) {
+                        enemy = dRes.enemy;
+                      } else {
+                        enemies[j] = dRes.enemy;
+                      }
+                      hitEnemyUids.push(targetE.uid);
+                      const healAmt = applyBigRootBonus(seedDrain, run.items);
+                      const hRes = applyPlayerHeal(
+                        healAmt,
+                        nextHp,
+                        run.maxHp,
+                        playerBlock,
+                        enemies,
+                        stage,
+                        popups,
+                        log,
+                        hitEnemyUids
+                      );
+                      nextHp = hRes.hp;
+                      playerBlock = hRes.playerBlock;
+                    }
+                  }
+                }
+                if (drainedAny) {
+                  log.push({
+                    id: nextEventId(),
+                    text: '👑「翠绿王座」发动：额外触发了全场「寄生种子」吸取！',
+                    tone: 'heal',
+                  });
+                }
+              }
+              continue;
+            }
+
             if ((playerStatuses.intangible ?? 0) > 0 && dmg > 1) {
               dmg = 1;
             }
@@ -3527,7 +3812,19 @@ export function endPlayerTurn(run: RunState): RunState {
       }
 
       if (move.applyWeak) {
-        if (run.items.includes('white_herb')) {
+        if ((playerStatuses.substitute ?? 0) > 0) {
+          popups.push({
+            id: nextEventId(),
+            targetId: 'player',
+            text: '🧸 替身挡下虚弱!',
+            color: '#10b981',
+          });
+          log.push({
+            id: nextEventId(),
+            text: '🧸「替身」抵挡了敌方施加的「虚弱」！',
+            tone: 'block',
+          });
+        } else if (run.items.includes('white_herb')) {
           log.push({
             id: nextEventId(),
             text: '白色香草抵消了「虚弱」效果！',
@@ -3538,7 +3835,21 @@ export function endPlayerTurn(run: RunState): RunState {
         }
       }
       if (move.applyVulnerable) {
-        playerStatuses.vulnerable += move.applyVulnerable;
+        if ((playerStatuses.substitute ?? 0) > 0) {
+          popups.push({
+            id: nextEventId(),
+            targetId: 'player',
+            text: '🧸 替身挡下易伤!',
+            color: '#10b981',
+          });
+          log.push({
+            id: nextEventId(),
+            text: '🧸「替身」抵挡了敌方施加的「易伤」！',
+            tone: 'block',
+          });
+        } else {
+          playerStatuses.vulnerable += move.applyVulnerable;
+        }
       }
       if (move.addStatusCard) {
         const statusDef = getCardDef(move.addStatusCard.cardId);
@@ -3647,8 +3958,9 @@ export function endPlayerTurn(run: RunState): RunState {
       });
       enemy = drainRes.enemy;
       hitEnemyUids.push(enemy.uid);
+      const healAmt = applyBigRootBonus(drain, run.items);
       const hRes = applyPlayerHeal(
-        drain,
+        healAmt,
         nextHp,
         run.maxHp,
         playerBlock,
@@ -4164,6 +4476,9 @@ export function endPlayerTurn(run: RunState): RunState {
       exhaustedThisTurn: false,
       psyPowerGainedThisTurn: nextPsyPowerGainedThisTurn,
       psychoCutDrawnThisTurn: false,
+      reversalsUsedThisTurn: 0,
+      energyReversalUsedThisTurn: false,
+      reversalDrawTriggeredThisTurn: false,
       cardsPlayedThisTurn: 0,
       focusSashUsed,
       sitrusUsed,

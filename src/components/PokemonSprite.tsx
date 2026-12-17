@@ -10,6 +10,7 @@ interface PokemonSpriteProps {
   name: string;
   size?: number;
   className?: string;
+  isTerastal?: boolean;
 }
 
 export const PokemonSprite: React.FC<PokemonSpriteProps> = ({
@@ -17,6 +18,7 @@ export const PokemonSprite: React.FC<PokemonSpriteProps> = ({
   name,
   size = 132,
   className = '',
+  isTerastal = false,
 }) => {
   const [stage, setStage] = useState<'local_gif' | 'local_png' | 'remote' | 'svg'>('local_gif');
 
@@ -44,11 +46,11 @@ export const PokemonSprite: React.FC<PokemonSpriteProps> = ({
 
   const isPixelGif = stage === 'local_gif' && dexId < 10000;
 
-  return (
+  const imgEl = (
     <img
       src={src}
       alt={name}
-      className={`sprite-img ${isPixelGif ? 'pixel-art' : ''} ${className}`}
+      className={`sprite-img ${isPixelGif ? 'pixel-art' : ''} ${isTerastal ? 'terastal-sprite' : ''} ${className}`}
       style={{ width: size, height: size }}
       onError={() => {
         setStage((prev) =>
@@ -61,5 +63,18 @@ export const PokemonSprite: React.FC<PokemonSpriteProps> = ({
       }}
       draggable={false}
     />
+  );
+
+  if (!isTerastal) {
+    return imgEl;
+  }
+
+  return (
+    <span className="terastal-wrap" style={{ width: size, height: size }}>
+      <span className="terastal-crown" aria-hidden="true" title="太晶化觉醒">
+        💎
+      </span>
+      {imgEl}
+    </span>
   );
 };

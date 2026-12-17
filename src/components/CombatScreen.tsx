@@ -291,7 +291,12 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
               ))}
             </div>
             <div className="sprite-shadow" />
-            <PokemonSprite dexId={stage.dexId} name={stage.name} size={136} />
+            <PokemonSprite
+              dexId={stage.dexId}
+              name={stage.name}
+              size={136}
+              isTerastal={stage.isTerastal}
+            />
           </div>
 
           <div className="hp-bar-wrap">
@@ -417,8 +422,39 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
             {combat.playerStatuses.tempThorns > 0 && (
               <span className="status-chip frost">🪞 镜反 {combat.playerStatuses.tempThorns}</span>
             )}
-            {combat.playerStatuses.strength !== 0 && (
+            {(stage.reversalsPerTurn ?? 0) > 0 && (
+              <span
+                className="status-chip grass"
+                title={`本回合【逆转】触发次数（单场力量逆转累计 ${combat.reversedStrengthGained ?? 0}/10，能量逆转每回合限 1 次）`}
+              >
+                🔄 逆转 {combat.reversalsUsedThisTurn ?? 0}/
+                {(stage.reversalsPerTurn ?? 0) >= 999 ? '∞' : stage.reversalsPerTurn}
+                {(combat.reversedStrengthGained ?? 0) > 0
+                  ? ` · 力+${combat.reversedStrengthGained}/10`
+                  : ''}
+              </span>
+            )}
+            {(combat.playerStatuses.substitute ?? 0) > 0 && (
+              <span
+                className="status-chip frost"
+                title="每层替身完整抵挡 1 段敌方攻击；存在时免疫敌方施加的虚弱/易伤（最多 2 层）"
+              >
+                🧸 替身 {combat.playerStatuses.substitute}/2
+              </span>
+            )}
+            {(combat.playerStatuses.emeraldThrone ?? 0) > 0 && (
+              <span
+                className="status-chip grass"
+                title="替身抵挡敌方攻击时，全场带寄生种子的敌人立刻被额外吸取 1 次"
+              >
+                👑 翠绿王座
+              </span>
+            )}
+            {combat.playerStatuses.strength > 0 && (
               <span className="status-chip strength">力量 +{combat.playerStatuses.strength}</span>
+            )}
+            {combat.playerStatuses.strength < 0 && (
+              <span className="status-chip vulnerable">力量 {combat.playerStatuses.strength}</span>
             )}
             {combat.playerStatuses.sunnyBurn > 0 && (
               <span className="status-chip sunny">

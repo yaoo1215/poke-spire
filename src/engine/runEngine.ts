@@ -199,7 +199,7 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
   // Elites AND Bosses always drop a Held Item!
   let itemReward = undefined;
   if (combat.isBossFight || combat.isEliteFight) {
-    const available = getAvailableItems(run.items, line.primaryType);
+    const available = getAvailableItems(run.items, line.types, line.id);
     if (available.length > 0) {
       itemReward = pickRandomDistinct(available, 1)[0];
     }
@@ -313,7 +313,7 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
 
 export function generateTreasure(run: RunState): TreasureState {
   const line = getPokemonLine(run.pokemonLineId);
-  const available = getAvailableItems(run.items, line.primaryType);
+  const available = getAvailableItems(run.items, line.types, line.id);
   const itemChoices = pickRandomDistinct(available, 2);
   const [bonusCard] = pickRandomDistinct(getConsumableCards(), 1);
   return {
@@ -364,7 +364,7 @@ export function generateShop(run: RunState): ShopState {
   };
   const pickedConsumables = pickRandomDistinct(getConsumableCards(), 2);
 
-  const availableItems = getAvailableItems(run.items, line.primaryType);
+  const availableItems = getAvailableItems(run.items, line.types, line.id);
   const pickedItems = pickRandomDistinct(availableItems, 2);
 
   return {
@@ -541,7 +541,7 @@ export function resolveEventChoice(
   const poolCards = getCardsByPools([...line.sharedCardPools, line.signatureCardPool], true);
   const rareCards = poolCards.filter((c) => c.rarity === 'rare');
   const sharedTypeCards = poolCards.filter((c) => line.sharedCardPools.includes(c.pool));
-  const availItems = getAvailableItems(run.items, line.primaryType);
+  const availItems = getAvailableItems(run.items, line.types, line.id);
 
   const finish = (next: RunState, text: string): RunState => ({
     ...next,

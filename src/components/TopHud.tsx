@@ -34,8 +34,12 @@ export const TopHud: React.FC<TopHudProps> = ({ run, onOpenDeck, onRestart }) =>
       <header className="hud-bar">
         <div className="hud-group">
           <div className="hud-pokemon">
-            <div className="hud-avatar">
-              <img src={getLocalSpriteUrl(stage.dexId)} alt={stage.name} className="pixel-art" />
+            <div className={`hud-avatar ${stage.isTerastal ? 'terastal-avatar' : ''}`}>
+              <img
+                src={getLocalSpriteUrl(stage.dexId)}
+                alt={stage.name}
+                className={`pixel-art ${stage.isTerastal ? 'terastal-sprite' : ''}`}
+              />
             </div>
             <div>
               <div style={{ fontWeight: 800, fontSize: 13 }}>{stage.name}</div>

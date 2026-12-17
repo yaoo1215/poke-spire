@@ -107,7 +107,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             }}
           />
           <div className="hero-center">
-            <PokemonSprite dexId={heroStage.dexId} name={heroStage.name} size={138} />
+            <PokemonSprite
+              dexId={heroStage.dexId}
+              name={heroStage.name}
+              size={138}
+              isTerastal={heroStage.isTerastal}
+            />
           </div>
         </div>
 
@@ -146,7 +151,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <button
                 key={id}
                 type="button"
-                className={`starter-card starter-${line.primaryType} ${active ? 'active' : ''} ${locked ? 'locked' : ''}`}
+                className={`starter-card starter-${line.primaryType} starter-${id} ${active ? 'active' : ''} ${locked ? 'locked' : ''}`}
                 onClick={() => onChangeStarter(id)}
                 aria-pressed={active}
               >
@@ -745,16 +750,27 @@ export const EvolutionScreen: React.FC<EvolutionScreenProps> = ({
           boxShadow: '0 0 36px rgba(255, 107, 53, 0.2)',
         }}
       >
-        <div className="title-badge">
+        <div
+          className="title-badge"
+          style={
+            toStage.isTerastal
+              ? { borderColor: '#34d399', color: '#a7f3d0', background: 'rgba(16, 185, 129, 0.2)' }
+              : undefined
+          }
+        >
           <Sparkles size={14} />{' '}
           {branchStages
             ? '分支 MEGA 觉醒进化 · 二选一！'
-            : targetStageIdx === 3
-              ? 'MEGA 觉醒进化！'
-              : '进化时刻！'}
+            : toStage.isTerastal
+              ? '💎 太晶化觉醒！'
+              : targetStageIdx === 3
+                ? 'MEGA 觉醒进化！'
+                : '进化时刻！'}
         </div>
         <h2 style={{ margin: '0 0 6px', fontSize: 26 }}>
-          {fromStage.name} 进化为 {toStage.name}！
+          {toStage.isTerastal
+            ? `${fromStage.name} 太晶化觉醒为 ${toStage.name}！`
+            : `${fromStage.name} 进化为 ${toStage.name}！`}
         </h2>
 
         {branchStages && branchStages.length >= 2 && (
@@ -783,13 +799,31 @@ export const EvolutionScreen: React.FC<EvolutionScreenProps> = ({
 
         <div className="evo-hero">
           <div>
-            <PokemonSprite dexId={fromStage.dexId} name={fromStage.name} size={110} />
+            <PokemonSprite
+              dexId={fromStage.dexId}
+              name={fromStage.name}
+              size={110}
+              isTerastal={fromStage.isTerastal}
+            />
             <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{fromStage.name}</div>
           </div>
-          <ArrowRight size={30} color="#fb923c" />
+          <ArrowRight size={30} color={toStage.isTerastal ? '#34d399' : '#fb923c'} />
           <div>
-            <PokemonSprite dexId={toStage.dexId} name={toStage.name} size={148} />
-            <div style={{ fontSize: 16, fontWeight: 800, color: '#fdba74' }}>{toStage.name}</div>
+            <PokemonSprite
+              dexId={toStage.dexId}
+              name={toStage.name}
+              size={148}
+              isTerastal={toStage.isTerastal}
+            />
+            <div
+              style={{
+                fontSize: 16,
+                fontWeight: 800,
+                color: toStage.isTerastal ? '#6ee7b7' : '#fdba74',
+              }}
+            >
+              {toStage.name}
+            </div>
           </div>
         </div>
 
@@ -833,7 +867,9 @@ export const EvolutionScreen: React.FC<EvolutionScreenProps> = ({
             className="btn"
             onClick={() => onConfirmEvolution(undefined, targetStageIdx)}
           >
-            跳过选牌直接进化为 {toStage.name}
+            {toStage.isTerastal
+              ? `跳过选牌直接太晶化为 ${toStage.name}`
+              : `跳过选牌直接进化为 ${toStage.name}`}
           </button>
         </div>
 
@@ -889,7 +925,12 @@ export const MewtwoDialogueScreen: React.FC<MewtwoDialogueScreenProps> = ({
           <PokemonSprite dexId={150} name="超梦" size={146} />
           {isBeforeMirror && step >= 1 && (
             <div className="mirror-enemy-sprite" style={{ display: 'inline-block' }}>
-              <PokemonSprite dexId={stage.dexId} name={`镜像 · ${stage.name}`} size={126} />
+              <PokemonSprite
+                dexId={stage.dexId}
+                name={`镜像 · ${stage.name}`}
+                size={126}
+                isTerastal={stage.isTerastal}
+              />
             </div>
           )}
         </div>

@@ -147,13 +147,29 @@ export const HELD_ITEMS: Record<string, HeldItemDefinition> = {
     description: '所有草系攻击伤害 +3；战斗中通过卡牌回复生命时额外 +1 HP。',
     onlyForType: 'grass',
   },
+  big_root: {
+    id: 'big_root',
+    name: '大根茎',
+    price: 115,
+    icon: '🌿',
+    description: '寄生种子、终极吸取等吸取类效果的回复量 +30%（向上取整，至少额外 +1）。',
+    onlyForType: 'grass',
+  },
+  kings_rock: {
+    id: 'kings_rock',
+    name: '王者之证',
+    price: 125,
+    icon: '👑',
+    description: '每回合首次触发【逆转】时，额外抽 1 张牌。',
+    onlyForLine: 'snivy',
+  },
   black_sludge: {
     id: 'black_sludge',
     name: '黑色污泥',
     price: 120,
     icon: '☠️',
     description: '每次施加「剧毒」时，额外多施加 1 层剧毒。',
-    onlyForType: 'grass',
+    onlyForType: 'poison',
   },
 
   // ===== 幽灵系专属道具 =====
@@ -203,11 +219,14 @@ export function getHeldItem(id: string): HeldItemDefinition {
 
 export function getAvailableItems(
   ownedIds: string[],
-  primaryType?: PokemonType
+  types?: PokemonType | PokemonType[],
+  lineId?: string
 ): HeldItemDefinition[] {
+  const typeList = types ? (Array.isArray(types) ? types : [types]) : null;
   return Object.values(HELD_ITEMS).filter(
     (item) =>
       !ownedIds.includes(item.id) &&
-      (!item.onlyForType || !primaryType || item.onlyForType === primaryType)
+      (!item.onlyForType || !typeList || typeList.includes(item.onlyForType)) &&
+      (!item.onlyForLine || !lineId || item.onlyForLine === lineId)
   );
 }

@@ -65,5 +65,7 @@ export function createEmptyStatuses(): StatusEffects {
     suppression: 0,
     hitPenalty: 0,
     dominionStun: 0,
+    substitute: 0,
+    emeraldThrone: 0,
   };
 }

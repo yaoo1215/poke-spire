@@ -47,7 +47,10 @@ export type ArchetypeTag =
   | '幻影'
   | '占卜'
   | '念力'
-  | '威压';
+  | '威压'
+  | '逆转'
+  | '替身'
+  | '绞杀';
 
 export interface CardValues {
   damage?: number;
@@ -145,6 +148,17 @@ export interface CardValues {
   reduceAttackHitsOrVuln?: boolean;
   convertEnemyIntentToSuppress?: boolean;
   stunIfAttackReducedToZero?: boolean;
+  // Grass / Snivy-Serperior (Contrary / Substitute / Execute) mechanics
+  reverse?: {
+    strengthLoss?: number;
+    nextTurnEnergyLoss?: number;
+  };
+  substitute?: number;
+  subTriggersLeechDrain?: boolean;
+  bonusIfTargetAboveHalf?: boolean;
+  bonusVulnIfSubstitute?: number;
+  executeBelowPct?: number;
+  executeBossCap?: number;
 }
 
 export interface CardDefinition {
@@ -218,6 +232,9 @@ export interface StatusEffects {
   suppression: number; // Enemy: reduces attack damage by X this turn
   hitPenalty: number; // Enemy: reduces multi-hit count this turn (min 1)
   dominionStun: number; // Enemy: skips next turn (from Absolute Dominion)
+  // Snivy / Serperior mechanics
+  substitute: number; // Player: blocks next enemy attack hit (max 2 stacks); also blocks enemy Weak/Vulnerable
+  emeraldThrone: number; // Player power: triggers bonus leech seed drain whenever Substitute blocks an attack
 }
 
 export interface PokemonStage {
@@ -251,11 +268,17 @@ export interface PokemonStage {
   scryDiscardBlock?: number;
   turnStartExtraDraw?: number;
   suppressBonus?: number;
+  // Snivy / Serperior line ability & Terastal
+  reversalsPerTurn?: number;
+  reversalBonus?: number;
+  startSubstitute?: number;
+  isTerastal?: boolean;
 }
 
 export interface PlayablePokemonLine {
   id: string;
   primaryType: PokemonType;
+  types: PokemonType[];
   tagline: string;
   accentColor: string;
   sharedCardPools: CardPoolId[];
@@ -369,6 +392,7 @@ export interface HeldItemDefinition {
   icon: string;
   description: string;
   onlyForType?: PokemonType;
+  onlyForLine?: string;
 }
 
 export type MapNodeType =
@@ -431,6 +455,10 @@ export interface CombatState {
   psyPowerGainedThisTurn?: boolean;
   psychoCutDrawnThisTurn?: boolean;
   absoluteDominionUsed?: boolean;
+  reversalsUsedThisTurn?: number;
+  reversedStrengthGained?: number;
+  energyReversalUsedThisTurn?: boolean;
+  reversalDrawTriggeredThisTurn?: boolean;
   cardsPlayedThisTurn: number;
   focusSashUsed: boolean;
   sitrusUsed: boolean;
