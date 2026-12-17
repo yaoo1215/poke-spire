@@ -903,9 +903,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMax: 0,
     passive: {
       id: 'psychic_barrier',
-      name: '超能护幕',
+      name: '超能护幕 · 读心',
       icon: '🔮',
-      desc: '每回合开始自动生成 12 点念力护盾',
+      desc: '每回合自带 12 格挡；每回合看穿玩家手牌并随机丢弃 1 张进弃牌堆',
     },
     moves: [
       {
@@ -965,9 +965,9 @@ export const ENEMY_DEFINITIONS: Record<string, EnemyDefinition> = {
     goldMax: 0,
     passive: {
       id: 'mind_control',
-      name: '精神支配',
+      name: '精神支配 · 记忆抹除',
       icon: '🧬',
-      desc: '每回合开始自带 12 格挡；玩家每打出 3 张牌，随机向弃牌堆塞入 1 张「噩梦」或「静电」',
+      desc: '变身瞬间本场永久抹除玩家 3 张非基础牌（不触发消耗）；每回合 +12 盾并读心随机弃 1 牌；每打 3 牌塞 1 张噩梦/静电',
     },
     moves: [
       {

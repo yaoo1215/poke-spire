@@ -421,6 +421,7 @@ export interface CombatState {
   hand: CardInstance[];
   discardPile: CardInstance[];
   exhaustPile: CardInstance[];
+  erasedCards?: CardInstance[];
   enemies: EnemyInstance[];
   selectedCardUid: string | null;
   playedFireThisTurn: boolean;
@@ -465,6 +466,7 @@ export interface CombatState {
     cards: CardInstance[];
     drawAfter: number;
     sourceLabel: string;
+    triggerMindReadAfterDraw?: boolean;
   } | null;
 }
 

@@ -514,10 +514,12 @@ export function startMirrorBattle(run: RunState): RunState {
 }
 
 export function startMewtwoFinalBattle(run: RunState): RunState {
-  // 超梦治愈了你的精灵！（全额回满生命后决战超梦！）
+  // 超梦用念力修复 60% 已损失的生命后开启终极决战！
+  const healAmt = Math.round(Math.max(0, run.maxHp - run.hp) * 0.6);
+  const nextHp = Math.min(run.maxHp, run.hp + healAmt);
   const healedRun: RunState = {
     ...run,
-    hp: run.maxHp,
+    hp: nextHp,
     screen: 'combat',
     reward: null,
     mewtwoDialoguePhase: null,

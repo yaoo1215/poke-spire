@@ -905,11 +905,23 @@ export const MewtwoDialogueScreen: React.FC<MewtwoDialogueScreenProps> = ({
           </p>
         </div>
 
-        {!isBeforeMirror && (
-          <div className="full-heal-banner" style={{ marginTop: 14, borderColor: '#e879f9', color: '#f5d0fe', background: 'rgba(192, 38, 211, 0.2)' }}>
-            ✨ 超梦治愈了你的精灵！（生命值已全额恢复至 {run.maxHp}/{run.maxHp}）
-          </div>
-        )}
+        {!isBeforeMirror && (() => {
+          const healAmt = Math.round(Math.max(0, run.maxHp - run.hp) * 0.6);
+          const afterHp = Math.min(run.maxHp, run.hp + healAmt);
+          return (
+            <div
+              className="full-heal-banner"
+              style={{
+                marginTop: 14,
+                borderColor: '#e879f9',
+                color: '#f5d0fe',
+                background: 'rgba(192, 38, 211, 0.2)',
+              }}
+            >
+              ✨ 超梦用念力治愈了你的精灵：回复 60% 已损失生命（+{healAmt} HP → {afterHp}/{run.maxHp}）！
+            </div>
+          );
+        })()}
 
         <div className="title-actions" style={{ marginTop: 22 }}>
           {isBeforeMirror && step === 0 ? (

@@ -34,7 +34,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
   const combat = run.combat!;
   const stage = getPokemonStage(run.pokemonLineId, run.stageIndex);
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
-  const [pileView, setPileView] = useState<'draw' | 'discard' | 'exhaust' | null>(null);
+  const [pileView, setPileView] = useState<'draw' | 'discard' | 'exhaust' | 'erased' | null>(null);
   const [scryDiscardUids, setScryDiscardUids] = useState<string[]>([]);
 
   useEffect(() => {
@@ -195,9 +195,9 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
     } else if (enemy.passive.id === 'thick_fat') {
       liveSuffix = ' · 烧/霜减半';
     } else if (enemy.passive.id === 'psychic_barrier') {
-      liveSuffix = ' · +12盾/回合';
+      liveSuffix = enemy.isMirror ? ' · +12盾/回合' : ' · +12盾 · 读心弃牌';
     } else if (enemy.passive.id === 'mind_control') {
-      liveSuffix = ` ${enemy.passiveCounter ?? 0}/3 · +12盾`;
+      liveSuffix = ` ${enemy.passiveCounter ?? 0}/3 · 读心/抹除`;
     }
 
     const inactive = enemy.passive.id === 'multiscale' && !enemy.multiscaleReady;
@@ -634,6 +634,16 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
         <div className="combat-log-strip">
           <span>{latestLog ? latestLog.text : '战斗进行中...'}</span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            {(combat.erasedCards?.length ?? 0) > 0 && (
+              <button
+                type="button"
+                className="subtle-link-btn"
+                style={{ padding: '2px 6px', color: '#fda4af' }}
+                onClick={() => setPileView('erased')}
+              >
+                🧬 已抹除：{combat.erasedCards!.length}
+              </button>
+            )}
             <button
               type="button"
               className="subtle-link-btn"
@@ -754,6 +764,14 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
           title="消耗堆"
           subtitle="本场战斗已消耗的卡牌（树果/伤药等永久牌战后恢复可用）"
           cards={combat.exhaustPile}
+          onClose={() => setPileView(null)}
+        />
+      )}
+      {pileView === 'erased' && (
+        <DeckModal
+          title="🧬 记忆抹除区"
+          subtitle="被 Mega 超梦 Y 抹除的招式，本场战斗无法再抽到（战后自动恢复）"
+          cards={combat.erasedCards ?? []}
           onClose={() => setPileView(null)}
         />
       )}

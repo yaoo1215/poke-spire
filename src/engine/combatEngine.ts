@@ -379,7 +379,7 @@ function translatePlayerCardToMirrorMove(card: CardInstance): EnemyMove | null {
 
     if ((vals.hits ?? 1) > 1) {
       const hits = Math.min(3, vals.hits ?? 2);
-      const perHit = Math.max(9, Math.min(13, Math.round((vals.damage ?? 8) * 1.15)));
+      const perHit = Math.max(11, Math.min(15, Math.round((vals.damage ?? 9) * 1.3)));
       return {
         id: `mirror_${def.id}`,
         name: label,
@@ -401,14 +401,14 @@ function translatePlayerCardToMirrorMove(card: CardInstance): EnemyMove | null {
       vals.delayedPhantomDmg ??
       vals.fixedTrueDamage ??
       (vals.exhaustAllOtherHandDmgPerCard ? vals.exhaustAllOtherHandDmgPerCard * 3 : undefined) ??
-      (vals.consumeWaterPressureDmgPerStack ? 28 : undefined) ??
-      (vals.damageEqualToBlock ? 22 : undefined) ??
-      (vals.consumeCurseDmgPerStack ? 20 : undefined) ??
-      (vals.damage ?? 14);
+      (vals.consumeWaterPressureDmgPerStack ? 32 : undefined) ??
+      (vals.damageEqualToBlock ? 26 : undefined) ??
+      (vals.consumeCurseDmgPerStack ? 24 : undefined) ??
+      (vals.damage ?? 16);
 
     const dmg = isHeavy
-      ? Math.max(24, Math.min(31, Math.round(rawBase * 0.95)))
-      : Math.max(15, Math.min(22, Math.round(rawBase * 1.25)));
+      ? Math.max(28, Math.min(36, Math.round(rawBase * 1.1)))
+      : Math.max(18, Math.min(26, Math.round(rawBase * 1.45)));
 
     return {
       id: `mirror_${def.id}`,
@@ -513,22 +513,22 @@ function createMirrorBossEnemy(run: RunState): EnemyInstance {
       id: 'mirror_fallback_strike',
       name: '镜像猛击',
       intent: 'attack',
-      damage: 20,
+      damage: 24,
       weight: 40,
       maxConsecutive: 2,
-      desc: '镜像全力猛攻：造成 20 点伤害',
+      desc: '镜像全力猛攻：造成 24 点伤害',
     });
     selectedMoves.push({
       id: 'mirror_fallback_burst',
       name: '镜像终结技',
       intent: 'attack_debuff',
-      damage: 27,
+      damage: 32,
       applyVulnerable: 1,
       addStatusCard: { cardId: 'status_nightmare', count: 1 },
       weight: 28,
       maxConsecutive: 1,
       cooldown: 2,
-      desc: '镜像释放杀招：打 27、易伤 +1 并塞入 1 张「噩梦」',
+      desc: '镜像释放杀招：打 32、易伤 +1 并塞入 1 张「噩梦」',
     });
   }
   if (!selectedMoves.some((m) => !m.damage)) {
@@ -580,11 +580,9 @@ function createMirrorBossEnemy(run: RunState): EnemyInstance {
   };
 
   const passive = passiveByLine[run.pokemonLineId] ?? passiveByLine.mewtwo;
-  const mirrorHp = Math.max(150, Math.round(run.maxHp * 1.95));
+  const mirrorHp = Math.max(195, Math.round(run.maxHp * 2.5));
   const statuses = createEmptyStatuses();
-  if (asc.bossStartStrength > 0) {
-    statuses.strength += asc.bossStartStrength;
-  }
+  statuses.strength += Math.max(2, asc.bossStartStrength + 1);
 
   const initialPick = pickNextEnemyMoveFromList(selectedMoves, {
     turnsActed: 0,
@@ -877,7 +875,8 @@ function preparePendingScry(
   scryCount: number,
   drawAfter: number,
   sourceLabel: string,
-  items: string[]
+  items: string[],
+  triggerMindReadAfterDraw = false
 ): {
   drawPile: CardInstance[];
   discardPile: CardInstance[];
@@ -909,7 +908,138 @@ function preparePendingScry(
       cards: peeked,
       drawAfter,
       sourceLabel,
+      triggerMindReadAfterDraw,
     },
+  };
+}
+
+function isBossMewtwo(enemy: EnemyInstance): boolean {
+  return !enemy.isMirror && (enemy.defId === 'mewtwo_p1' || enemy.defId === 'mewtwo_mega_y');
+}
+
+function applyMewtwoMindReadDiscard(
+  enemies: EnemyInstance[],
+  hand: CardInstance[],
+  discardPile: CardInstance[],
+  popups: FloatingPopup[],
+  log: CombatLogEntry[]
+): { hand: CardInstance[]; discardPile: CardInstance[] } {
+  const bossMewtwo = enemies.find((e) => e.hp > 0 && isBossMewtwo(e));
+  if (!bossMewtwo || hand.length <= 1) {
+    return { hand, discardPile };
+  }
+  const idx = Math.floor(Math.random() * hand.length);
+  const picked = hand[idx];
+  const nextHand = hand.filter((_, i) => i !== idx);
+  const nextDiscard = [...discardPile, picked];
+  const pDef = getCardDef(picked.defId);
+  popups.push({
+    id: nextEventId(),
+    targetId: 'player',
+    text: `👁️ 读心弃牌: ${pDef.name}`,
+    color: '#e879f9',
+  });
+  log.push({
+    id: nextEventId(),
+    text: `👁️ ${bossMewtwo.name} 看穿了你的手牌，随机丢弃了「${pDef.name}${picked.upgraded ? '+' : ''}」！`,
+    tone: 'damage',
+  });
+  return { hand: nextHand, discardPile: nextDiscard };
+}
+
+/**
+ * 方案 B：Mega 超梦 Y 变身瞬间，从抽牌堆+手牌（不足再补弃牌堆）中随机永久抹除本场战斗的 3 张非基础牌
+ * （不进入消耗堆、不触发耿鬼消耗钩子；战后自动恢复！）
+ */
+function applyMegaMewtwoYMemoryErase(
+  drawPile: CardInstance[],
+  hand: CardInstance[],
+  discardPile: CardInstance[],
+  erasedCards: CardInstance[],
+  popups: FloatingPopup[],
+  log: CombatLogEntry[]
+): {
+  drawPile: CardInstance[];
+  hand: CardInstance[];
+  discardPile: CardInstance[];
+  erasedCards: CardInstance[];
+  erasedNames: string[];
+} {
+  const isNonStarterRealCard = (c: CardInstance) => {
+    const d = getCardDef(c.defId);
+    return (
+      d.pool !== 'starter' &&
+      d.pool !== 'status' &&
+      d.pool !== 'token' &&
+      d.cardType !== 'status'
+    );
+  };
+  const isFallbackCard = (c: CardInstance) => {
+    const d = getCardDef(c.defId);
+    return d.cardType !== 'status' && d.pool !== 'token';
+  };
+
+  type TaggedCard = { pile: 'draw' | 'hand' | 'discard'; card: CardInstance };
+  const primaryPool: TaggedCard[] = [
+    ...drawPile.filter(isNonStarterRealCard).map((card) => ({ pile: 'draw' as const, card })),
+    ...hand.filter(isNonStarterRealCard).map((card) => ({ pile: 'hand' as const, card })),
+  ];
+  const secondaryPool: TaggedCard[] = discardPile
+    .filter(isNonStarterRealCard)
+    .map((card) => ({ pile: 'discard' as const, card }));
+  const fallbackPool: TaggedCard[] = [
+    ...drawPile.filter(isFallbackCard).map((card) => ({ pile: 'draw' as const, card })),
+    ...hand.filter(isFallbackCard).map((card) => ({ pile: 'hand' as const, card })),
+    ...discardPile.filter(isFallbackCard).map((card) => ({ pile: 'discard' as const, card })),
+  ];
+
+  const chosen: TaggedCard[] = [];
+  const chosenUids = new Set<string>();
+  const pickFrom = (pool: TaggedCard[]) => {
+    for (const entry of shuffle(pool)) {
+      if (chosen.length >= 3) break;
+      if (chosenUids.has(entry.card.uid)) continue;
+      chosen.push(entry);
+      chosenUids.add(entry.card.uid);
+    }
+  };
+
+  pickFrom(primaryPool);
+  if (chosen.length < 3) pickFrom(secondaryPool);
+  if (chosen.length < 3) pickFrom(fallbackPool);
+
+  if (chosen.length === 0) {
+    return { drawPile, hand, discardPile, erasedCards, erasedNames: [] };
+  }
+
+  const nextDraw = drawPile.filter((c) => !chosenUids.has(c.uid));
+  const nextHand = hand.filter((c) => !chosenUids.has(c.uid));
+  const nextDiscard = discardPile.filter((c) => !chosenUids.has(c.uid));
+  const newlyErased = chosen.map((e) => e.card);
+  const nextErased = [...erasedCards, ...newlyErased];
+  const erasedNames = newlyErased.map((c) => {
+    const d = getCardDef(c.defId);
+    return `${d.name}${c.upgraded ? '+' : ''}`;
+  });
+
+  popups.push({
+    id: nextEventId(),
+    targetId: 'player',
+    text: `🧬 记忆抹除 -${newlyErased.length}牌!`,
+    color: '#f43f5e',
+  });
+  log.push({
+    id: nextEventId(),
+    text: `🧬 Mega 超梦 Y 觉醒【记忆抹除】：本场战斗永久抹除了你的 ${newlyErased.length} 张招式「${erasedNames.join('、')}」（战后恢复）！`,
+    tone: 'damage',
+  });
+
+  return {
+    drawPile: nextDraw,
+    hand: nextHand,
+    discardPile: nextDiscard,
+    erasedCards: nextErased,
+    erasedNames,
   };
 }
 
@@ -1095,6 +1225,13 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
   applyEnemyEntryPassives(enemies, drawn.discardPile, popups, log);
   applyPlayerStageEntryEffects(enemies, stage, run.items, popups, log);
   applyOnDrawCardEffects(drawn.newlyDrawn, playerStatuses, run.items, popups, log);
+  const mindReadInit = applyMewtwoMindReadDiscard(
+    enemies,
+    drawn.hand,
+    drawn.discardPile,
+    popups,
+    log
+  );
 
   return {
     turn: 1,
@@ -1103,9 +1240,10 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     playerBlock: startBlock,
     playerStatuses,
     drawPile: drawn.drawPile,
-    hand: drawn.hand,
-    discardPile: drawn.discardPile,
+    hand: mindReadInit.hand,
+    discardPile: mindReadInit.discardPile,
     exhaustPile: [],
+    erasedCards: [],
     enemies,
     selectedCardUid: null,
     playedFireThisTurn: false,
@@ -1354,14 +1492,15 @@ function applyPlayerHeal(
     });
   }
 
-  // 妙蛙种子线特性「茂盛」：仅满血溢出的过量回复才转化为等量格挡（避免一奶双吃！）
+  // 妙蛙种子线特性「茂盛」：仅满血溢出的过量回复按 50% 转化为格挡
   const overflow = Math.max(0, amount - actualHeal);
-  if (stage.overhealToBlock && overflow > 0) {
-    nextBlock += overflow;
+  const overflowBlock = Math.floor(overflow * 0.5);
+  if (stage.overhealToBlock && overflowBlock > 0) {
+    nextBlock += overflowBlock;
     popups.push({
       id: nextEventId(),
       targetId: 'player',
-      text: `🌿 +${overflow} 溢出盾`,
+      text: `🌿 +${overflowBlock} 溢出盾`,
       color: '#34d399',
     });
   }
@@ -1425,7 +1564,13 @@ function maybeAdvanceTrainerRelay(
   items: string[],
   discardPile: CardInstance[],
   popups: FloatingPopup[],
-  log: CombatLogEntry[]
+  log: CombatLogEntry[],
+  eraseCtx?: {
+    drawPile: CardInstance[];
+    hand: CardInstance[];
+    discardPile: CardInstance[];
+    erasedCards: CardInstance[];
+  }
 ): {
   enemies: EnemyInstance[];
   relayQueue: string[];
@@ -1447,7 +1592,7 @@ function maybeAdvanceTrainerRelay(
 
   const [nextId, ...remainingQueue] = relayQueue;
   const nextEnemy = createEnemyInstance(nextId, ascension, { isBoss: true });
-  const banner = `${trainerName} 派出了第 ${nextDefeated + 1}/${relayTotal} 只宝可梦：${nextEnemy.name}！`;
+  let banner = `${trainerName} 派出了第 ${nextDefeated + 1}/${relayTotal} 只宝可梦：${nextEnemy.name}！`;
   log.push({
     id: nextEventId(),
     text: `⚡ ${banner}`,
@@ -1456,6 +1601,25 @@ function maybeAdvanceTrainerRelay(
 
   applyEnemyEntryPassives([nextEnemy], discardPile, popups, log);
   applyPlayerStageEntryEffects([nextEnemy], stage, items, popups, log);
+
+  // Mega 超梦 Y 变身觉醒：立即永久抹除本场战斗中玩家 3 张非基础牌（方案 B）！
+  if (nextEnemy.defId === 'mewtwo_mega_y' && eraseCtx) {
+    const eraseRes = applyMegaMewtwoYMemoryErase(
+      eraseCtx.drawPile,
+      eraseCtx.hand,
+      eraseCtx.discardPile,
+      eraseCtx.erasedCards,
+      popups,
+      log
+    );
+    eraseCtx.drawPile = eraseRes.drawPile;
+    eraseCtx.hand = eraseRes.hand;
+    eraseCtx.discardPile = eraseRes.discardPile;
+    eraseCtx.erasedCards = eraseRes.erasedCards;
+    if (eraseRes.erasedNames.length > 0) {
+      banner = `🧬 Mega 超梦 Y 觉醒！永久抹除了「${eraseRes.erasedNames.join('、')}」！`;
+    }
+  }
 
   return {
     enemies: [nextEnemy],
@@ -1546,6 +1710,7 @@ export function playCardInCombat(
   let drawPile = [...combat.drawPile];
   let discardPile = [...combat.discardPile];
   const exhaustPile = [...combat.exhaustPile];
+  let erasedCards = [...(combat.erasedCards ?? [])];
   const log = [...combat.log];
   const popups: FloatingPopup[] = [];
   const hitEnemyUids: string[] = [];
@@ -2696,6 +2861,7 @@ export function playCardInCombat(
     (e, i) => e.hp <= 0 && combat.enemies[i].hp > 0
   ).length;
 
+  const playEraseCtx = { drawPile, hand, discardPile, erasedCards };
   const relayRes = maybeAdvanceTrainerRelay(
     enemies,
     combat.relayQueue,
@@ -2707,9 +2873,14 @@ export function playCardInCombat(
     run.items,
     discardPile,
     popups,
-    log
+    log,
+    playEraseCtx
   );
   enemies = relayRes.enemies;
+  drawPile = playEraseCtx.drawPile;
+  hand = playEraseCtx.hand;
+  discardPile = playEraseCtx.discardPile;
+  erasedCards = playEraseCtx.erasedCards;
 
   const allDead = enemies.every((e) => e.hp <= 0) && relayRes.relayQueue.length === 0;
   const nextPhase: CombatState['phase'] = allDead ? 'victory' : 'player_turn';
@@ -2765,6 +2936,7 @@ export function playCardInCombat(
       drawPile,
       discardPile,
       exhaustPile,
+      erasedCards,
       selectedCardUid: null,
       playedFireThisTurn: wasFireAlreadyPlayed || def.element === 'fire',
       playedSkillThisTurn: wasSkillAlreadyPlayed || def.cardType === 'skill',
@@ -2816,6 +2988,7 @@ export function resolveScryInCombat(run: RunState, discardUids: string[]): RunSt
   let drawPile = [...combat.drawPile, ...[...kept].reverse()];
   let discardPile = [...combat.discardPile, ...discarded];
   let hand = [...combat.hand];
+  let erasedCards = [...(combat.erasedCards ?? [])];
   let playerBlock = combat.playerBlock;
   const playerStatuses: StatusEffects = { ...combat.playerStatuses };
   let enemies = combat.enemies.map((e) => ({
@@ -2868,6 +3041,7 @@ export function resolveScryInCombat(run: RunState, discardUids: string[]): RunSt
     (e, i) => e.hp <= 0 && combat.enemies[i].hp > 0
   ).length;
 
+  const scryEraseCtx = { drawPile, hand, discardPile, erasedCards };
   const relayRes = maybeAdvanceTrainerRelay(
     enemies,
     combat.relayQueue,
@@ -2879,9 +3053,14 @@ export function resolveScryInCombat(run: RunState, discardUids: string[]): RunSt
     run.items,
     discardPile,
     popups,
-    log
+    log,
+    scryEraseCtx
   );
   enemies = relayRes.enemies;
+  drawPile = scryEraseCtx.drawPile;
+  hand = scryEraseCtx.hand;
+  discardPile = scryEraseCtx.discardPile;
+  erasedCards = scryEraseCtx.erasedCards;
 
   const allDead = enemies.every((e) => e.hp <= 0) && relayRes.relayQueue.length === 0;
   let nextHp = run.hp;
@@ -2893,6 +3072,11 @@ export function resolveScryInCombat(run: RunState, discardUids: string[]): RunSt
     discardPile = drawn.discardPile;
     hand = drawn.hand;
     applyOnDrawCardEffects(drawn.newlyDrawn, playerStatuses, run.items, popups, log);
+    if (scry.triggerMindReadAfterDraw) {
+      const mr = applyMewtwoMindReadDiscard(enemies, hand, discardPile, popups, log);
+      hand = mr.hand;
+      discardPile = mr.discardPile;
+    }
   }
 
   return {
@@ -2911,6 +3095,7 @@ export function resolveScryInCombat(run: RunState, discardUids: string[]): RunSt
       drawPile,
       hand,
       discardPile,
+      erasedCards,
       phase: allDead ? 'victory' : 'player_turn',
       pendingScry: null,
       log: log.slice(-20),
@@ -2945,6 +3130,7 @@ export function endPlayerTurn(run: RunState): RunState {
   let discardPile = [...combat.discardPile];
   const exhaustPile = [...combat.exhaustPile];
   let drawPile = [...combat.drawPile];
+  let erasedCards = [...(combat.erasedCards ?? [])];
   const log = [...combat.log];
   const popups: FloatingPopup[] = [];
   const hitEnemyUids: string[] = [];
@@ -3550,6 +3736,7 @@ export function endPlayerTurn(run: RunState): RunState {
     };
   }
 
+  const endTurnEraseCtx = { drawPile, hand: [] as CardInstance[], discardPile, erasedCards };
   const relayRes = maybeAdvanceTrainerRelay(
     enemies,
     combat.relayQueue,
@@ -3561,9 +3748,13 @@ export function endPlayerTurn(run: RunState): RunState {
     run.items,
     discardPile,
     popups,
-    log
+    log,
+    endTurnEraseCtx
   );
   enemies = relayRes.enemies;
+  drawPile = endTurnEraseCtx.drawPile;
+  discardPile = endTurnEraseCtx.discardPile;
+  erasedCards = endTurnEraseCtx.erasedCards;
 
   const allDead = enemies.every((e) => e.hp <= 0) && relayRes.relayQueue.length === 0;
   if (allDead) {
@@ -3657,6 +3848,7 @@ export function endPlayerTurn(run: RunState): RunState {
     pendingSolarBeam = null;
 
     // 若日光束直接击杀敌人，检查车轮换怪或直接胜利！
+    const beamEraseCtx = { drawPile, hand: [] as CardInstance[], discardPile, erasedCards };
     const postBeamRelay = maybeAdvanceTrainerRelay(
       enemies,
       relayRes.relayQueue,
@@ -3668,9 +3860,13 @@ export function endPlayerTurn(run: RunState): RunState {
       run.items,
       discardPile,
       popups,
-      log
+      log,
+      beamEraseCtx
     );
     enemies = postBeamRelay.enemies;
+    drawPile = beamEraseCtx.drawPile;
+    discardPile = beamEraseCtx.discardPile;
+    erasedCards = beamEraseCtx.erasedCards;
     relayRes.relayQueue = postBeamRelay.relayQueue;
     relayRes.relayDefeated = postBeamRelay.relayDefeated;
     if (postBeamRelay.relayBanner) {
@@ -3759,6 +3955,7 @@ export function endPlayerTurn(run: RunState): RunState {
     }
     pendingPhantomStrike = null;
 
+    const phantomEraseCtx = { drawPile, hand: [] as CardInstance[], discardPile, erasedCards };
     const postPhantomRelay = maybeAdvanceTrainerRelay(
       enemies,
       relayRes.relayQueue,
@@ -3770,9 +3967,13 @@ export function endPlayerTurn(run: RunState): RunState {
       run.items,
       discardPile,
       popups,
-      log
+      log,
+      phantomEraseCtx
     );
     enemies = postPhantomRelay.enemies;
+    drawPile = phantomEraseCtx.drawPile;
+    discardPile = phantomEraseCtx.discardPile;
+    erasedCards = phantomEraseCtx.erasedCards;
     relayRes.relayQueue = postPhantomRelay.relayQueue;
     relayRes.relayDefeated = postPhantomRelay.relayDefeated;
     if (postPhantomRelay.relayBanner) {
@@ -3909,7 +4110,8 @@ export function endPlayerTurn(run: RunState): RunState {
       playerStatuses.autoScryPerTurn,
       drawCount,
       '全知视界',
-      run.items
+      run.items,
+      true
     );
     nextDrawPile = scryRes.drawPile;
     nextDiscardPile = scryRes.discardPile;
@@ -3920,6 +4122,9 @@ export function endPlayerTurn(run: RunState): RunState {
       nextDiscardPile = drawn.discardPile;
       nextHand = drawn.hand;
       applyOnDrawCardEffects(drawn.newlyDrawn, playerStatuses, run.items, popups, log);
+      const mr = applyMewtwoMindReadDiscard(enemies, nextHand, nextDiscardPile, popups, log);
+      nextHand = mr.hand;
+      nextDiscardPile = mr.discardPile;
     }
   } else {
     const drawn = drawCards(nextDrawPile, nextDiscardPile, [], drawCount);
@@ -3927,6 +4132,9 @@ export function endPlayerTurn(run: RunState): RunState {
     nextDiscardPile = drawn.discardPile;
     nextHand = drawn.hand;
     applyOnDrawCardEffects(drawn.newlyDrawn, playerStatuses, run.items, popups, log);
+    const mr = applyMewtwoMindReadDiscard(enemies, nextHand, nextDiscardPile, popups, log);
+    nextHand = mr.hand;
+    nextDiscardPile = mr.discardPile;
   }
 
   return {
@@ -3948,6 +4156,7 @@ export function endPlayerTurn(run: RunState): RunState {
       hand: nextHand,
       discardPile: nextDiscardPile,
       exhaustPile,
+      erasedCards,
       selectedCardUid: null,
       playedFireThisTurn: false,
       playedSkillThisTurn: false,
