@@ -1357,10 +1357,10 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     cost: 2,
     target: 'all_enemies',
     exhaust: true,
-    base: { curse: 2, burn: 2, poison: 1, detonateAllIfIntangible: true },
-    upgraded: { curse: 3, burn: 3, poison: 2, detonateAllIfIntangible: true },
+    base: { curse: 3, burn: 3, poison: 2, detonateAllIfIntangible: true },
+    upgraded: { curse: 4, burn: 4, poison: 3, detonateAllIfIntangible: true },
     description: (u) =>
-      `对所有敌人施加 ${u ? 3 : 2} 层「诅咒」、${u ? 3 : 2} 层「灼烧」与 ${u ? 2 : 1} 层「剧毒」；若当前处于「隐形」，立刻引爆全场异常 1 次！消耗。`,
+      `对所有敌人施加 ${u ? 4 : 3} 层「诅咒」、${u ? 4 : 3} 层「灼烧」与 ${u ? 3 : 2} 层「剧毒」；若当前处于「隐形」，立刻引爆全场异常 1 次！消耗。`,
   },
 
   // --- 流派 B：诅咒 · 收割流 ---

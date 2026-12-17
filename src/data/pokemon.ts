@@ -40,6 +40,19 @@ const GASTLY_STARTER_DECK = [
   'guard',
 ];
 
+const SNIVY_STARTER_DECK = [
+  'dragon_tail',
+  'scratch',
+  'scratch',
+  'scratch',
+  'scratch',
+  'snivy_substitute',
+  'guard',
+  'guard',
+  'guard',
+  'guard',
+];
+
 export const PLAYABLE_POKEMON_LINES: Record<string, PlayablePokemonLine> = {
   charmander: {
     id: 'charmander',
@@ -524,7 +537,7 @@ export const PLAYABLE_POKEMON_LINES: Record<string, PlayablePokemonLine> = {
     accentColor: '#10b981',
     sharedCardPools: ['type:grass'],
     signatureCardPool: 'signature:snivy',
-    starterDeckDefIds: STARTER_DECK,
+    starterDeckDefIds: SNIVY_STARTER_DECK,
     stages: [
       {
         stageIndex: 0,
