@@ -1,4 +1,144 @@
-import { EventDefinition } from '../types/game';
+import { BeastId, CreationBlessingId, EventDefinition } from '../types/game';
+
+export interface CreationBlessingDef {
+  id: CreationBlessingId;
+  title: string;
+  icon: string;
+  desc: string;
+}
+
+export const CREATION_BLESSINGS: CreationBlessingDef[] = [
+  {
+    id: 'relic_gold',
+    title: '创世遗物',
+    icon: '🌟',
+    desc: '随机获得 1 件携带道具，并获得 40 金币。',
+  },
+  {
+    id: 'forge_uncommon',
+    title: '神启锻造',
+    icon: '✨',
+    desc: '随机将初始牌组中 2 张牌强化为「+」，并获得 1 张本系随机罕见牌。',
+  },
+  {
+    id: 'rare_hp',
+    title: '神恩赐福',
+    icon: '💎',
+    desc: '立刻获得 1 张本系随机稀有金卡，且最大生命 +10。',
+  },
+  {
+    id: 'golden_temple',
+    title: '黄金神殿',
+    icon: '🪙',
+    desc: '开局立刻获得 +130 金币（商店自由扫货）。',
+  },
+  {
+    id: 'purify_deck',
+    title: '净化重构',
+    icon: '🧹',
+    desc: '免费移除初始牌组中 2 张基础「抓/格挡」（极速精简牌库）。',
+  },
+  {
+    id: 'divine_supply',
+    title: '神域补给',
+    icon: '🧪',
+    desc: '直接获得「好伤药+」「苹野果+」「木子果+」各 1 张。',
+  },
+];
+
+export const BEAST_BLESSING_INFO: Record<
+  BeastId,
+  { name: string; dexId: number; icon: string; blessingTitle: string; blessingDesc: string }
+> = {
+  raikou: {
+    name: '雷公',
+    dexId: 243,
+    icon: '⚡',
+    blessingTitle: '迅雷祝福',
+    blessingDesc: '每场战斗第 1 回合额外抽 1 张牌并获得 +1 点能量',
+  },
+  entei: {
+    name: '炎帝',
+    dexId: 244,
+    icon: '🔥',
+    blessingTitle: '圣炎祝福',
+    blessingDesc: '所有攻击牌伤害常驻 +2，每场战斗开始获得 1 层「力量」',
+  },
+  suicune: {
+    name: '水君',
+    dexId: 245,
+    icon: '💧',
+    blessingTitle: '清泉祝福',
+    blessingDesc: '最大生命 +12，每回合开始自动获得 3 点基础格挡',
+  },
+};
+
+export const BEAST_EVENTS: Record<BeastId, EventDefinition> = {
+  raikou: {
+    id: 'beast_raikou',
+    title: '雷鸣荒原的传说 · 雷公',
+    icon: '⚡',
+    spriteDexId: 243,
+    beastId: 'raikou',
+    description:
+      '一道紫金雷霆撕裂云层！奔雷圣兽「雷公」被神域裂隙的暴走电流困住了脚爪，它警惕却期待地望向你……',
+    choices: [
+      {
+        id: 'help_beast',
+        label: '⚡ 协助雷公驱散乱流（好感度 +1）',
+        detail: '失去 8 点生命协助雷公脱困，雷公好感度永久 +1（满 3 次永久解锁【迅雷祝福】）并获赠 1 张「苹野果+」',
+      },
+      {
+        id: 'leave',
+        label: '暂不打扰，继续赶路',
+        detail: '安全离开',
+      },
+    ],
+  },
+  entei: {
+    id: 'beast_entei',
+    title: '熔岩圣山的传说 · 炎帝',
+    icon: '🔥',
+    spriteDexId: 244,
+    beastId: 'entei',
+    description:
+      '炽热的火山灰中踏出巍峨身影！圣炎传说「炎帝」正在镇压暴走的熔脉，它向你发出低沉的呼唤……',
+    choices: [
+      {
+        id: 'help_beast',
+        label: '🔥 奉上旅资协助镇压（好感度 +1）',
+        detail: '花费 30 金币供奉圣火，炎帝好感度永久 +1（满 3 次永久解锁【圣炎祝福】），随机升级 1 张卡牌',
+        requiresGold: 30,
+      },
+      {
+        id: 'leave',
+        label: '敬畏告别，继续赶路',
+        detail: '安全离开',
+      },
+    ],
+  },
+  suicune: {
+    id: 'beast_suicune',
+    title: '北风清泉的传说 · 水君',
+    icon: '💧',
+    spriteDexId: 245,
+    beastId: 'suicune',
+    description:
+      '清澈的北风拂过神域湖面！水君正试图净化一池被扭曲时空污染的圣水，希望借你的力量一同施法……',
+    choices: [
+      {
+        id: 'help_beast',
+        label: '💧 共同净化圣泉（好感度 +1）',
+        detail: '失去 6 点生命注入灵力，水君好感度永久 +1（满 3 次永久解锁【清泉祝福】）并获得 1 张「木子果+」',
+      },
+      {
+        id: 'leave',
+        label: '静静注视后离开',
+        detail: '安全离开',
+      },
+    ],
+  },
+};
 
 export const RANDOM_EVENTS: Record<string, EventDefinition> = {
   team_rocket_deal: {
@@ -184,5 +324,8 @@ export const RANDOM_EVENTS: Record<string, EventDefinition> = {
 };
 
 export function getEventDef(id: string): EventDefinition {
+  if (id === 'beast_raikou') return BEAST_EVENTS.raikou;
+  if (id === 'beast_entei') return BEAST_EVENTS.entei;
+  if (id === 'beast_suicune') return BEAST_EVENTS.suicune;
   return RANDOM_EVENTS[id] ?? RANDOM_EVENTS.berry_grove;
 }

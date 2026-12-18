@@ -1,13 +1,15 @@
 import { getAscensionInfo } from '../data/ascension';
 import { getCardsByPools, getConsumableCards, getUniversalCards } from '../data/cards';
 import { getEnemyDef, TRAINER_ENCOUNTERS } from '../data/enemies';
-import { RANDOM_EVENTS } from '../data/events';
+import { CREATION_BLESSINGS, RANDOM_EVENTS } from '../data/events';
 import { getAvailableItems } from '../data/items';
 import { getPokemonLine, getPokemonStage } from '../data/pokemon';
 import {
+  BeastId,
   CardDefinition,
   CardInstance,
   CombatState,
+  CreationBlessingId,
   RewardState,
   RunState,
   ShopState,
@@ -28,20 +30,49 @@ export function createCardInstance(defId: string, upgraded = false): CardInstanc
 export function createNewRun(
   pokemonLineId = 'charmander',
   ascension = 0,
-  mewtwoMode = false
+  mewtwoMode = false,
+  arceusOpts?: {
+    arceusMode: boolean;
+    trialLevel: number;
+    beastAffinity?: Record<BeastId, number>;
+  }
 ): RunState {
-  const effectiveAscension = mewtwoMode ? 5 : ascension;
+  const arceusMode = Boolean(arceusOpts?.arceusMode);
+  const arceusTrialLevel = arceusMode ? Math.max(1, Math.floor(arceusOpts?.trialLevel ?? 1)) : 1;
+  const effectiveAscension = mewtwoMode || arceusMode ? 5 : ascension;
   const line = getPokemonLine(pokemonLineId);
   const stage0 = line.stages[0];
   const asc = getAscensionInfo(effectiveAscension);
-  const startMaxHp = Math.max(40, stage0.hpGain - asc.playerMaxHpPenalty);
+
+  const activeBeastBlessings: BeastId[] = arceusMode
+    ? (['raikou', 'entei', 'suicune'] as BeastId[]).filter(
+        (b) => (arceusOpts?.beastAffinity?.[b] ?? 0) >= 3
+      )
+    : [];
+
+  const suicuneHpBonus = activeBeastBlessings.includes('suicune') ? 12 : 0;
+  const startMaxHp = Math.max(40, stage0.hpGain - asc.playerMaxHpPenalty + suicuneHpBonus);
+
+  const arceusBlessingChoices: CreationBlessingId[] | undefined = arceusMode
+    ? pickRandomDistinct(
+        CREATION_BLESSINGS.map((b) => b.id),
+        3
+      )
+    : undefined;
 
   return {
-    screen: 'map',
+    screen: arceusMode ? 'arceus_blessing' : 'map',
     ascension: effectiveAscension,
-    mewtwoMode,
+    mewtwoMode: arceusMode ? false : mewtwoMode,
     mewtwoDialoguePhase: null,
     defeatedMewtwo: false,
+    arceusMode,
+    arceusTrialLevel,
+    defeatedArceus: false,
+    arceusBlessingChoices,
+    chosenArceusBlessing: null,
+    activeBeastBlessings,
+    pendingBeastAffinityGain: null,
     act: 1,
     pokemonLineId,
     stageIndex: 0,
@@ -52,7 +83,7 @@ export function createNewRun(
     rarePityOffset: 0,
     deck: line.starterDeckDefIds.map((defId) => createCardInstance(defId)),
     items: [],
-    map: generateActMap(1, effectiveAscension),
+    map: generateActMap(1, effectiveAscension, arceusMode),
     currentFloor: 0,
     totalFloorsCleared: 0,
     currentNodeId: null,
@@ -70,6 +101,86 @@ export function createNewRun(
       turnsTaken: 1,
     },
   };
+}
+
+export function applyCreationBlessing(run: RunState, blessingId: CreationBlessingId): RunState {
+  const line = getPokemonLine(run.pokemonLineId);
+  const poolCards = getCardsByPools([...line.sharedCardPools, line.signatureCardPool], true);
+  let next: RunState = {
+    ...run,
+    screen: 'map',
+    chosenArceusBlessing: blessingId,
+  };
+
+  switch (blessingId) {
+    case 'relic_gold': {
+      const avail = getAvailableItems(run.items, line.types, line.id);
+      const [picked] = pickRandomDistinct(avail, 1);
+      next = {
+        ...next,
+        gold: next.gold + 40,
+        items: picked ? [...next.items, picked.id] : next.items,
+      };
+      break;
+    }
+    case 'forge_uncommon': {
+      const unupgradedIdx = next.deck
+        .map((c, idx) => (!c.upgraded ? idx : -1))
+        .filter((idx) => idx !== -1);
+      const toUpgrade = new Set(pickRandomDistinct(unupgradedIdx, 2));
+      const upgradedDeck = next.deck.map((c, idx) =>
+        toUpgrade.has(idx) ? { ...c, upgraded: true } : c
+      );
+      const uncommons = poolCards.filter((c) => c.rarity === 'uncommon');
+      const [pickedCard] = pickRandomDistinct(uncommons.length > 0 ? uncommons : poolCards, 1);
+      next = {
+        ...next,
+        deck: pickedCard ? [...upgradedDeck, createCardInstance(pickedCard.id)] : upgradedDeck,
+      };
+      break;
+    }
+    case 'rare_hp': {
+      const rares = poolCards.filter((c) => c.rarity === 'rare');
+      const [pickedCard] = pickRandomDistinct(rares.length > 0 ? rares : poolCards, 1);
+      next = {
+        ...next,
+        maxHp: next.maxHp + 10,
+        hp: next.hp + 10,
+        deck: pickedCard ? [...next.deck, createCardInstance(pickedCard.id)] : next.deck,
+      };
+      break;
+    }
+    case 'golden_temple': {
+      next = { ...next, gold: next.gold + 130 };
+      break;
+    }
+    case 'purify_deck': {
+      let removed = 0;
+      const filteredDeck = next.deck.filter((c) => {
+        if (removed < 2 && (c.defId === 'scratch' || c.defId === 'guard')) {
+          removed += 1;
+          return false;
+        }
+        return true;
+      });
+      next = { ...next, deck: filteredDeck };
+      break;
+    }
+    case 'divine_supply': {
+      next = {
+        ...next,
+        deck: [
+          ...next.deck,
+          createCardInstance('super_potion_card', true),
+          createCardInstance('leppa_berry_card', true),
+          createCardInstance('lum_berry_card', true),
+        ],
+      };
+      break;
+    }
+  }
+
+  return next;
 }
 
 function rollWeightedCardChoices(
@@ -214,6 +325,7 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
   let postBossHealAmount: number | undefined;
   let unlockRedChallenge = false;
   let enterMewtwoDialogue: 'before_mirror' | 'before_mewtwo' | undefined;
+  let enterArceusDialogue = false;
 
   const asc = getAscensionInfo(run.ascension);
   const applyBossHealPolicy = (forceFull = false) => {
@@ -230,8 +342,8 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
 
   const singleEvoDone = Boolean(line.singleEvolutionOnly && run.stageIndex >= 1);
 
-  // 打前三位天王：战后按难度回复生命（Lv.0~4 回满，Lv.5 回复 60% 已损生命）+ 进化 + 推进到下一区域
-  if (combat.nodeType === 'boss_lorelei') {
+  // 打前三位天王 / 三位龙神守护者：战后按难度回复生命 + 进化 + 推进到下一区域
+  if (combat.nodeType === 'boss_lorelei' || combat.nodeType === 'boss_dialga') {
     applyBossHealPolicy(false);
     advanceToAct = 2;
     if (run.stageIndex < 1) {
@@ -248,7 +360,7 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
         1
       );
     }
-  } else if (combat.nodeType === 'boss_bruno') {
+  } else if (combat.nodeType === 'boss_bruno' || combat.nodeType === 'boss_palkia') {
     applyBossHealPolicy(false);
     advanceToAct = 3;
     if (!singleEvoDone && run.stageIndex < 2) {
@@ -265,6 +377,19 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
     advanceToAct = 4;
     if (!singleEvoDone && run.stageIndex < 3) {
       pendingEvolutionToStage = 3; // Mega 觉醒!
+      evolutionCardChoices = rollWeightedCardChoices(
+        starterOnlyCards,
+        3,
+        { common: 0, uncommon: 0.7, rare: 0.3 },
+        2
+      );
+    }
+  } else if (combat.nodeType === 'boss_giratina') {
+    // 击败第 3 守护者骑拉帝纳：触发终极觉醒（Mega/太晶），并准备满血直面阿尔宙斯！
+    applyBossHealPolicy(true);
+    enterArceusDialogue = true;
+    if (!singleEvoDone && run.stageIndex < 3) {
+      pendingEvolutionToStage = 3;
       evolutionCardChoices = rollWeightedCardChoices(
         starterOnlyCards,
         3,
@@ -307,6 +432,7 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
     advanceToAct,
     unlockRedChallenge,
     enterMewtwoDialogue,
+    enterArceusDialogue,
     nextRarePityOffset,
   };
 }
@@ -390,7 +516,11 @@ export function generateShop(run: RunState): ShopState {
   };
 }
 
-export function enterMapNode(run: RunState, nodeId: string): RunState {
+export function enterMapNode(
+  run: RunState,
+  nodeId: string,
+  beastAffinity?: Record<BeastId, number>
+): RunState {
   const node = run.map.find((n) => n.id === nodeId);
   if (!node) return run;
 
@@ -406,6 +536,7 @@ export function enterMapNode(run: RunState, nodeId: string): RunState {
     shop: null,
     treasure: null,
     activeEvent: null,
+    pendingBeastAffinityGain: null,
   };
 
   if (node.type === 'center') {
@@ -418,6 +549,26 @@ export function enterMapNode(run: RunState, nodeId: string): RunState {
     return { ...base, screen: 'treasure', combat: null, treasure: generateTreasure(base) };
   }
   if (node.type === 'event') {
+    // 仅在阿尔宙斯试炼模式中，有 1/4 概率邂逅尚未满好感（<3）的三圣兽之一！
+    if (run.arceusMode) {
+      const unmaxedBeasts = (['raikou', 'entei', 'suicune'] as BeastId[]).filter(
+        (b) => (beastAffinity?.[b] ?? 0) < 3
+      );
+      if (unmaxedBeasts.length > 0 && Math.random() < 0.25) {
+        const [pickedBeast] = pickRandomDistinct(unmaxedBeasts, 1);
+        return {
+          ...base,
+          screen: 'event',
+          combat: null,
+          activeEvent: {
+            defId: `beast_${pickedBeast}`,
+            resolvedText: null,
+            pickingCardMode: null,
+          },
+        };
+      }
+    }
+
     const allIds = Object.keys(RANDOM_EVENTS);
     const unseen = allIds.filter((id) => !run.seenEventIds.includes(id));
     const [pickedId] = pickRandomDistinct(unseen.length > 0 ? unseen : allIds, 1);
@@ -445,7 +596,7 @@ export function transitionToNextAct(run: RunState, nextAct: number): RunState {
   return {
     ...run,
     act: nextAct,
-    map: generateActMap(nextAct, run.ascension),
+    map: generateActMap(nextAct, run.ascension, Boolean(run.arceusMode)),
     currentFloor: 0,
     currentNodeId: null,
     screen: 'map',
@@ -461,8 +612,12 @@ export function applyEvolution(
 ): RunState {
   const targetStage = chosenBranchStage ?? run.reward?.pendingEvolutionToStage;
   const nextAct = run.reward?.advanceToAct;
+  const goArceusDialogue = Boolean(run.reward?.enterArceusDialogue);
 
   if (targetStage === undefined) {
+    if (goArceusDialogue) {
+      return { ...run, hp: run.maxHp, screen: 'arceus_dialogue', reward: null, combat: null };
+    }
     return nextAct
       ? transitionToNextAct(run, nextAct)
       : { ...run, screen: 'map', reward: null, combat: null };
@@ -472,7 +627,7 @@ export function applyEvolution(
   const nextStage = getPokemonStage(run.pokemonLineId, targetStage);
   const newMaxHp = run.maxHp + nextStage.hpGain;
   const nextHp =
-    asc.bossHealMissingRatio >= 1
+    asc.bossHealMissingRatio >= 1 || goArceusDialogue
       ? newMaxHp
       : Math.min(newMaxHp, run.hp + nextStage.hpGain);
 
@@ -490,6 +645,9 @@ export function applyEvolution(
     combat: null,
   };
 
+  if (goArceusDialogue) {
+    return { ...evolved, screen: 'arceus_dialogue' };
+  }
   return nextAct ? transitionToNextAct(evolved, nextAct) : { ...evolved, screen: 'map' };
 }
 
@@ -527,6 +685,20 @@ export function startMewtwoFinalBattle(run: RunState): RunState {
   return {
     ...healedRun,
     combat: startCombat(healedRun, 6, 'boss_mewtwo'),
+  };
+}
+
+export function startArceusFinalBattle(run: RunState): RunState {
+  // 迎战阿尔宙斯前全额回满 100% 生命！
+  const healedRun: RunState = {
+    ...run,
+    hp: run.maxHp,
+    screen: 'combat',
+    reward: null,
+  };
+  return {
+    ...healedRun,
+    combat: startCombat(healedRun, 4, 'boss_arceus'),
   };
 }
 
@@ -707,6 +879,47 @@ export function resolveEventChoice(
       return finish(
         { ...run, gold: run.gold - 35, items: [...run.items, item.id] },
         `花费 35 金币买药救治了它，卡蒂狗衔来「${item.icon} ${item.name}」报答你！`
+      );
+    }
+    case 'beast_raikou:help_beast': {
+      const nextHp = Math.max(1, run.hp - 8);
+      return finish(
+        {
+          ...run,
+          hp: nextHp,
+          deck: [...run.deck, createCardInstance('leppa_berry_card', true)],
+          pendingBeastAffinityGain: 'raikou',
+        },
+        '⚡ 雷公长啸一声冲破了乱流！雷公好感度永久 +1（满 3 次永久解锁【迅雷祝福】），并留下 1 张「苹野果+」答谢！'
+      );
+    }
+    case 'beast_entei:help_beast': {
+      if (run.gold < 30) return run;
+      const unupgraded = run.deck.filter((c) => !c.upgraded);
+      const [targetCard] = pickRandomDistinct(unupgraded, 1);
+      const nextDeck = targetCard
+        ? run.deck.map((c) => (c.uid === targetCard.uid ? { ...c, upgraded: true } : c))
+        : run.deck;
+      return finish(
+        {
+          ...run,
+          gold: run.gold - 30,
+          deck: nextDeck,
+          pendingBeastAffinityGain: 'entei',
+        },
+        '🔥 炎帝颔首致意，圣火淬炼了你的招式！炎帝好感度永久 +1（满 3 次永久解锁【圣炎祝福】），随机升级了 1 张卡牌！'
+      );
+    }
+    case 'beast_suicune:help_beast': {
+      const nextHp = Math.max(1, run.hp - 6);
+      return finish(
+        {
+          ...run,
+          hp: nextHp,
+          deck: [...run.deck, createCardInstance('lum_berry_card', true)],
+          pendingBeastAffinityGain: 'suicune',
+        },
+        '💧 圣泉重归清澈，北风拂过你的身躯！水君好感度永久 +1（满 3 次永久解锁【清泉祝福】），并获赠 1 张「木子果+」！'
       );
     }
     default:

@@ -17,12 +17,12 @@ import {
   Trophy,
 } from 'lucide-react';
 import { getAscensionInfo, MAX_ASCENSION } from '../data/ascension';
-import { getEventDef } from '../data/events';
+import { BEAST_BLESSING_INFO, CREATION_BLESSINGS, getEventDef } from '../data/events';
 import { getHeldItem } from '../data/items';
 import { getPokemonLine, getPokemonStage, STARTER_ORDER } from '../data/pokemon';
 import { createCardInstance } from '../engine/runEngine';
 import { exportMetaBackupCode } from '../engine/storage';
-import { CardInstance, MetaProgress, RunState } from '../types/game';
+import { BeastId, CardInstance, CreationBlessingId, MetaProgress, RunState } from '../types/game';
 import { CardView } from './CardView';
 import { DeckModal } from './DeckModal';
 import { PokemonSprite } from './PokemonSprite';
@@ -32,12 +32,14 @@ interface TitleScreenProps {
   selectedStarter: string;
   selectedAscension: number;
   selectedMewtwoMode: boolean;
+  selectedArceusMode: boolean;
   meta: MetaProgress;
   hasSavedRun: boolean;
   savedRunSummary?: string;
   onChangeStarter: (lineId: string) => void;
   onChangeAscension: (level: number) => void;
   onToggleMewtwoMode: (enabled: boolean) => void;
+  onToggleArceusMode: (enabled: boolean) => void;
   onImportBackup: (code: string) => { ok: boolean; message: string };
   onStart: () => void;
   onResume: () => void;
@@ -47,12 +49,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   selectedStarter,
   selectedAscension,
   selectedMewtwoMode,
+  selectedArceusMode,
   meta,
   hasSavedRun,
   savedRunSummary,
   onChangeStarter,
   onChangeAscension,
   onToggleMewtwoMode,
+  onToggleArceusMode,
   onImportBackup,
   onStart,
   onResume,
@@ -74,10 +78,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   );
 
   const mewtwoModeUnlocked = meta.redDefeated || meta.clearedAscensions.includes(5);
-  const effectiveAscension = selectedMewtwoMode ? 5 : selectedAscension;
+  const arceusModeUnlocked = Boolean(meta.mewtwoDefeated);
+  const currentArceusLv = meta.arceusTrialLevel ?? 1;
+  const arceusHpPct = Math.round(Math.pow(1.08, currentArceusLv - 1) * 100);
+  const arceusDmgPct = Math.round(Math.pow(1.05, currentArceusLv - 1) * 100);
+  const effectiveAscension = selectedMewtwoMode || selectedArceusMode ? 5 : selectedAscension;
   const ascInfo = getAscensionInfo(effectiveAscension);
   const canIncrease = selectedAscension < MAX_ASCENSION;
-  const isLocked = !selectedMewtwoMode && selectedAscension > meta.maxUnlockedAscension;
+  const isLocked =
+    !selectedMewtwoMode && !selectedArceusMode && selectedAscension > meta.maxUnlockedAscension;
   const isStarterLocked = !meta.unlockedPokemon.includes(selectedStarter);
   const activeLine = getPokemonLine(selectedStarter);
   const heroStage =
@@ -135,6 +144,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
           <h1 className="title-heading-clean">宝可梦尖塔</h1>
           <div className="title-meta-row">
+            {currentArceusLv > 1 && (
+              <span
+                className="meta-crown-pill"
+                style={{ borderColor: '#facc15', color: '#fef08a', background: 'rgba(250, 204, 21, 0.14)' }}
+              >
+                ✨ 创世试炼已征服 Lv.{currentArceusLv - 1}
+              </span>
+            )}
             {meta.mewtwoDefeated && (
               <span className="meta-crown-pill" style={{ borderColor: '#e879f9', color: '#f5d0fe' }}>
                 🧬 心智支配破除者
@@ -160,6 +177,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             const st0 = line.stages[0];
             const active = selectedStarter === id;
             const locked = !meta.unlockedPokemon.includes(id);
+            const arceusBest = meta.arceusBestByPokemon?.[id] ?? 0;
             return (
               <button
                 key={id}
@@ -173,6 +191,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   {locked && (
                     <span className="starter-lock-badge" title="通关「超梦异变模式」后永久解锁">
                       <Lock size={12} />
+                    </span>
+                  )}
+                  {arceusBest > 0 && (
+                    <span
+                      className="starter-arceus-badge"
+                      title={`创世试炼最高通关：Lv.${arceusBest}`}
+                    >
+                      ✨Lv.{arceusBest}
                     </span>
                   )}
                 </div>
@@ -243,8 +269,51 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </div>
         </button>
 
+        {/* Independent Trial of Arceus Mode Switch (No manual level selector, always highest tier) */}
+        <button
+          type="button"
+          className={`arceus-mode-toggle ${selectedArceusMode ? 'active' : ''}`}
+          disabled={!arceusModeUnlocked}
+          onClick={() => onToggleArceusMode(!selectedArceusMode)}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span>{arceusModeUnlocked ? '✨' : '🔒'}</span>
+            <strong>
+              阿尔宙斯的试炼 · 试炼 Lv.{currentArceusLv}
+            </strong>
+            <span className={`mode-pill ${selectedArceusMode ? 'on' : ''}`}>
+              {!arceusModeUnlocked ? '未解锁' : selectedArceusMode ? '已开启' : '关闭'}
+            </span>
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
+            {!arceusModeUnlocked
+              ? '击败「超梦异变模式」终战超梦后解锁（开局创世赐福 + 三龙神守护者 + 无上限递增阿尔宙斯）'
+              : selectedArceusMode
+                ? `当前最高试炼 Lv.${currentArceusLv}（阿尔宙斯血量 ${arceusHpPct}% · 攻击 ${arceusDmgPct}%，过关后自动升至 Lv.${currentArceusLv + 1}）`
+                : `挑战帝牙卢卡 / 帕路奇亚 / 骑拉帝纳，满血直面四石板轮换的创世神阿尔宙斯（当前 Lv.${currentArceusLv}）`}
+          </div>
+          {arceusModeUnlocked && (
+            <div className="beast-affinity-row">
+              {(['raikou', 'entei', 'suicune'] as BeastId[]).map((bid) => {
+                const info = BEAST_BLESSING_INFO[bid];
+                const aff = meta.beastAffinity?.[bid] ?? 0;
+                const unlocked = aff >= 3;
+                return (
+                  <span
+                    key={bid}
+                    className={`beast-chip ${unlocked ? 'unlocked' : ''}`}
+                    title={`${info.name}（${aff}/3）· ${unlocked ? `已解锁【${info.blessingTitle}】：${info.blessingDesc}` : `在试炼随机事件中帮助 3 次解锁【${info.blessingTitle}】`}`}
+                  >
+                    {info.icon} {info.name} {aff}/3{unlocked ? ' ✓' : ''}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+        </button>
+
         {/* Clean Ascension Selector */}
-        {!selectedMewtwoMode && (
+        {!selectedMewtwoMode && !selectedArceusMode && (
           <div className="ascension-selector">
             <button
               type="button"
@@ -302,9 +371,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               ? '通关超梦异变解锁超梦'
               : isLocked
                 ? '难度未解锁'
-                : selectedMewtwoMode
-                  ? `携${activeLine.stages[0].name}进入超梦异变`
-                  : `选择${activeLine.stages[0].name}出发`}{' '}
+                : selectedArceusMode
+                  ? `携${activeLine.stages[0].name}进入试炼 Lv.${currentArceusLv}`
+                  : selectedMewtwoMode
+                    ? `携${activeLine.stages[0].name}进入超梦异变`
+                    : `选择${activeLine.stages[0].name}出发`}{' '}
             {!isLocked && !isStarterLocked && <ArrowRight size={17} />}
           </button>
         </div>
@@ -429,6 +500,7 @@ export const RewardScreen: React.FC<RewardScreenProps> = ({
   const isSecretRed = run.combat?.nodeType === 'boss_red';
   const isMirror = run.combat?.nodeType === 'boss_mirror';
   const isMewtwoBoss = run.combat?.nodeType === 'boss_mewtwo';
+  const isArceusBoss = run.combat?.nodeType === 'boss_arceus';
 
   return (
     <main className="panel-screen">
@@ -487,7 +559,7 @@ export const RewardScreen: React.FC<RewardScreenProps> = ({
         )}
       </div>
 
-      {!isSecretRed && !isFinalChampion && !isMirror && !isMewtwoBoss && (
+      {!isSecretRed && !isFinalChampion && !isMirror && !isMewtwoBoss && !isArceusBoss && (
         <div className="surface-box">
           <div
             style={{
@@ -536,9 +608,17 @@ export const RewardScreen: React.FC<RewardScreenProps> = ({
           style={{ padding: '13px 32px', fontSize: 16 }}
           onClick={onContinue}
         >
-          {isMewtwoBoss ? (
+          {isArceusBoss ? (
+            <>
+              <Crown size={18} /> 征服创世神 · 结算试炼 Lv.{run.arceusTrialLevel ?? 1}！
+            </>
+          ) : isMewtwoBoss ? (
             <>
               <Crown size={18} /> 粉碎精神支配 · 解锁超梦！
+            </>
+          ) : !willEvolve && reward.enterArceusDialogue ? (
+            <>
+              <Sparkles size={18} /> 步入初始之间 · 迎战阿尔宙斯！
             </>
           ) : isMirror ? (
             <>
@@ -700,7 +780,13 @@ export const EventScreen: React.FC<EventScreenProps> = ({
   return (
     <main className="panel-screen">
       <div className="surface-box" style={{ textAlign: 'center' }}>
-        <div style={{ fontSize: 44, marginBottom: 6 }}>{def.icon}</div>
+        {def.spriteDexId ? (
+          <div style={{ marginBottom: 6 }}>
+            <PokemonSprite dexId={def.spriteDexId} name={def.title} size={112} />
+          </div>
+        ) : (
+          <div style={{ fontSize: 44, marginBottom: 6 }}>{def.icon}</div>
+        )}
         <h2 style={{ margin: '0 0 10px' }}>{def.title}</h2>
         <p
           style={{
@@ -948,6 +1034,157 @@ export const EvolutionScreen: React.FC<EvolutionScreenProps> = ({
               onClick={() => onConfirmEvolution(def.id, targetStageIdx)}
             />
           ))}
+        </div>
+      </div>
+    </main>
+  );
+};
+
+/* ==================== Trial of Arceus: Creation Blessing Screen ==================== */
+interface ArceusBlessingScreenProps {
+  run: RunState;
+  onChooseBlessing: (blessingId: CreationBlessingId) => void;
+}
+
+export const ArceusBlessingScreen: React.FC<ArceusBlessingScreenProps> = ({
+  run,
+  onChooseBlessing,
+}) => {
+  const trialLv = run.arceusTrialLevel ?? 1;
+  const choiceIds = run.arceusBlessingChoices ?? ['relic_gold', 'forge_uncommon', 'rare_hp'];
+  const choices = choiceIds
+    .map((id) => CREATION_BLESSINGS.find((b) => b.id === id))
+    .filter((b): b is (typeof CREATION_BLESSINGS)[number] => Boolean(b));
+  const activeBeasts = run.activeBeastBlessings ?? [];
+
+  return (
+    <main className="panel-screen">
+      <div
+        className="surface-box"
+        style={{
+          textAlign: 'center',
+          borderColor: 'rgba(250, 204, 21, 0.55)',
+          boxShadow: '0 0 42px rgba(250, 204, 21, 0.18)',
+          padding: '28px 20px',
+        }}
+      >
+        <div className="title-badge" style={{ borderColor: '#facc15', color: '#fef08a' }}>
+          ✨ 阿尔宙斯的试炼 · 试炼 Lv.{trialLv}
+        </div>
+        <div style={{ margin: '10px 0' }}>
+          <PokemonSprite dexId={493} name="阿尔宙斯" size={132} />
+        </div>
+        <h2 style={{ margin: '6px 0 8px', fontSize: 25 }}>初始之间 · 选择一项创世赐福</h2>
+        <p style={{ margin: '0 auto 14px', maxWidth: 560, color: '#cbd5e1', fontSize: 14 }}>
+          “超越时空与反转的三位守护者，再来直面吾之千臂与石板吧。”
+        </p>
+
+        {activeBeasts.length > 0 && (
+          <div
+            className="full-heal-banner"
+            style={{
+              marginBottom: 18,
+              borderColor: '#facc15',
+              color: '#fef08a',
+              background: 'rgba(250, 204, 21, 0.14)',
+            }}
+          >
+            🌟 已激活三圣兽永久祝福：
+            {activeBeasts
+              .map((b) => `${BEAST_BLESSING_INFO[b].icon}${BEAST_BLESSING_INFO[b].name}【${BEAST_BLESSING_INFO[b].blessingTitle}】`)
+              .join(' · ')}
+          </div>
+        )}
+
+        <div className="blessing-grid">
+          {choices.map((blessing) => (
+            <button
+              key={blessing.id}
+              type="button"
+              className="blessing-card"
+              onClick={() => onChooseBlessing(blessing.id)}
+            >
+              <div style={{ fontSize: 34, marginBottom: 6 }}>{blessing.icon}</div>
+              <div style={{ fontWeight: 800, fontSize: 16, color: '#fef08a', marginBottom: 6 }}>
+                {blessing.title}
+              </div>
+              <div style={{ fontSize: 13, color: '#cbd5e1', lineHeight: 1.55 }}>
+                {blessing.desc}
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+    </main>
+  );
+};
+
+/* ==================== Trial of Arceus: Hall of Origin Dialogue Screen ==================== */
+interface ArceusDialogueScreenProps {
+  run: RunState;
+  onProceed: () => void;
+}
+
+export const ArceusDialogueScreen: React.FC<ArceusDialogueScreenProps> = ({ run, onProceed }) => {
+  const trialLv = run.arceusTrialLevel ?? 1;
+  const hpMult = Math.round(Math.pow(1.08, trialLv - 1) * 100);
+  const dmgMult = Math.round(Math.pow(1.05, trialLv - 1) * 100);
+  const arceusHp = Math.round(360 * Math.pow(1.08, trialLv - 1));
+
+  return (
+    <main className="panel-screen">
+      <div
+        className="surface-box"
+        style={{
+          textAlign: 'center',
+          borderColor: 'rgba(250, 204, 21, 0.65)',
+          boxShadow: '0 0 50px rgba(250, 204, 21, 0.24)',
+          padding: '32px 22px',
+        }}
+      >
+        <div className="title-badge" style={{ borderColor: '#facc15', color: '#fef08a' }}>
+          ✨ 初始之间 · 试炼 Lv.{trialLv}
+        </div>
+
+        <div style={{ margin: '12px 0 18px' }}>
+          <PokemonSprite dexId={493} name="创世神 · 阿尔宙斯" size={160} />
+        </div>
+
+        <div className="dialogue-box" style={{ borderColor: 'rgba(250, 204, 21, 0.5)' }}>
+          <div className="dialogue-speaker" style={{ color: '#fde047' }}>
+            创世神 · 阿尔宙斯
+          </div>
+          <p className="dialogue-text">
+            “帝牙卢卡、帕路奇亚与骑拉帝纳皆已认可了你的羁绊……现在，承受多属性石板与制裁光砾的试炼吧！”
+          </p>
+        </div>
+
+        <div
+          className="full-heal-banner"
+          style={{
+            marginTop: 14,
+            borderColor: '#4ade80',
+            color: '#dcfce7',
+            background: 'rgba(20, 83, 45, 0.35)',
+          }}
+        >
+          ✨ 创世圣光治愈了你的宝可梦：生命值已全额恢复至 100%（{run.maxHp}/{run.maxHp}）！
+        </div>
+
+        <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 10 }}>
+          本阶阿尔宙斯面板：<strong>{arceusHp} HP</strong>（{hpMult}%） · 招式伤害{' '}
+          <strong>{dmgMult}%</strong> · 每 2 回合切换石板（火球 / 钢翠 / 雷冰 / 妖超）
+        </div>
+
+        <div className="title-actions" style={{ marginTop: 22 }}>
+          <button
+            type="button"
+            className="btn btn-gold"
+            style={{ padding: '13px 36px', fontSize: 16 }}
+            onClick={onProceed}
+          >
+            <Swords size={18} /> 迎战创世神 · 阿尔宙斯（试炼 Lv.{trialLv}）！
+          </button>
         </div>
       </div>
     </main>
@@ -1404,23 +1641,43 @@ export const EndScreen: React.FC<EndScreenProps> = ({
       >
         <div className="title-badge">
           {won ? <Trophy size={14} /> : <Flame size={14} />}
-          {run.defeatedMewtwo
-            ? '🧬 粉碎超梦支配 · 终极传奇！'
-            : run.defeatedRed
-              ? '白银山传奇制霸！'
-              : won
-                ? `关都联盟冠军 · Lv.${run.ascension} 通关`
-                : `止步第 ${run.act} 区域 · F${run.currentFloor}`}
+          {run.defeatedArceus
+            ? `✨ 征服创世神 · 试炼 Lv.${run.arceusTrialLevel ?? 1} 突破！`
+            : run.defeatedMewtwo
+              ? '🧬 粉碎超梦支配 · 终极传奇！'
+              : run.defeatedRed
+                ? '白银山传奇制霸！'
+                : won
+                  ? `关都联盟冠军 · Lv.${run.ascension} 通关`
+                  : run.arceusMode
+                    ? `止步创世试炼 Lv.${run.arceusTrialLevel ?? 1} · Act ${run.act}`
+                    : `止步第 ${run.act} 区域 · F${run.currentFloor}`}
         </div>
         <h2 style={{ margin: '0 0 10px', fontSize: 28 }}>
-          {run.defeatedMewtwo
-            ? `${stage.name} 突破镜像并击败了 Mega 超梦 Y，解放了关都联盟！`
-            : run.defeatedRed
-              ? `${stage.name} 击败了传奇赤红，加冕无上巅峰！`
-              : won
-                ? `${stage.name} 登上关都联盟冠军殿堂！`
-                : `${stage.name} 倒在了挑战途中`}
+          {run.defeatedArceus
+            ? `${stage.name} 击破了创世神 · 阿尔宙斯（试炼 Lv.${run.arceusTrialLevel ?? 1}）！`
+            : run.defeatedMewtwo
+              ? `${stage.name} 突破镜像并击败了 Mega 超梦 Y，解放了关都联盟！`
+              : run.defeatedRed
+                ? `${stage.name} 击败了传奇赤红，加冕无上巅峰！`
+                : won
+                  ? `${stage.name} 登上关都联盟冠军殿堂！`
+                  : `${stage.name} 倒在了挑战途中`}
         </h2>
+
+        {run.defeatedArceus && (
+          <div
+            className="full-heal-banner"
+            style={{
+              marginBottom: 14,
+              borderColor: '#facc15',
+              color: '#fef08a',
+              background: 'rgba(250, 204, 21, 0.16)',
+            }}
+          >
+            ✨ 下一次试炼已自动晋升至 <strong>试炼 Lv.{(run.arceusTrialLevel ?? 1) + 1}</strong>（阿尔宙斯血量 +8%、攻击 +5%），且已记入【{stage.name}】的最高冲层纪录！
+          </div>
+        )}
 
         {run.defeatedMewtwo && (
           <div

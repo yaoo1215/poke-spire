@@ -8,7 +8,7 @@ import {
   Skull,
   Swords,
 } from 'lucide-react';
-import { ACT_TITLES, getSelectableNodeIds } from '../engine/mapGenerator';
+import { ACT_TITLES, ARCEUS_ACT_TITLES, getSelectableNodeIds } from '../engine/mapGenerator';
 import { MapNode, MapNodeType, RunState } from '../types/game';
 
 interface MapScreenProps {
@@ -34,6 +34,10 @@ function getNodeIcon(type: MapNodeType) {
     case 'boss_lance':
     case 'boss_champion':
     case 'boss_red':
+    case 'boss_dialga':
+    case 'boss_palkia':
+    case 'boss_giratina':
+    case 'boss_arceus':
       return <Crown size={16} color="#fb923c" />;
     default:
       return <Swords size={16} color="#f87171" />;
@@ -46,7 +50,9 @@ export const MapScreen: React.FC<MapScreenProps> = ({ run, onSelectNode }) => {
     [run.map, run.currentFloor, run.currentNodeId]
   );
 
-  const actMeta = ACT_TITLES[run.act] ?? ACT_TITLES[1];
+  const actMeta = run.arceusMode
+    ? (ARCEUS_ACT_TITLES[run.act] ?? ARCEUS_ACT_TITLES[1])
+    : (ACT_TITLES[run.act] ?? ACT_TITLES[1]);
 
   const floors = useMemo(() => {
     const grouped = new Map<number, MapNode[]>();

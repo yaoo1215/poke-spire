@@ -1,8 +1,15 @@
 import { getAscensionInfo } from '../data/ascension';
 import { getCardDef, getMetronomePoolCards } from '../data/cards';
-import { ENEMY_DEFINITIONS, getEnemyDef, TRAINER_ENCOUNTERS } from '../data/enemies';
+import {
+  ARCEUS_PLATE_ORDER,
+  ARCEUS_PLATES,
+  ENEMY_DEFINITIONS,
+  getEnemyDef,
+  TRAINER_ENCOUNTERS,
+} from '../data/enemies';
 import { getPokemonStage } from '../data/pokemon';
 import {
+  ArceusPlateId,
   CardInstance,
   CombatLogEntry,
   CombatState,
@@ -408,26 +415,47 @@ function applyEnemyEntryPassives(
 function createEnemyInstance(
   defId: string,
   ascension: number,
-  options?: { isBoss?: boolean; isElite?: boolean; extraScale?: number }
+  options?: { isBoss?: boolean; isElite?: boolean; extraScale?: number; arceusTrialLevel?: number }
 ): EnemyInstance {
   const def = getEnemyDef(defId);
   const asc = getAscensionInfo(ascension);
   const isBoss = options?.isBoss ?? def.tier === 'boss';
   const isElite = options?.isElite ?? def.tier.startsWith('elite');
-  const mult = (isBoss ? asc.bossHpMult : asc.enemyHpMult) * (options?.extraScale ?? 1);
+  const isArceus = defId === 'arceus_god';
+  const trialLevel = Math.max(1, Math.floor(options?.arceusTrialLevel ?? 1));
+
+  // 阿尔宙斯独立无上限成长公式：每阶血量 +8%（不叠 Lv.5 通用血量倍率）
+  const mult = isArceus
+    ? Math.pow(1.08, trialLevel - 1)
+    : (isBoss ? asc.bossHpMult : asc.enemyHpMult) * (options?.extraScale ?? 1);
   const scaledHp = Math.max(10, Math.round(def.maxHp * mult));
   const statuses = createEmptyStatuses();
 
-  if (isBoss && asc.bossStartStrength > 0) {
+  if (isBoss && !isArceus && asc.bossStartStrength > 0) {
     statuses.strength += asc.bossStartStrength;
   }
 
-  const initialPick = pickNextEnemyMove(def, {
-    turnsActed: 0,
-    lastMoveId: null,
-    consecutiveCount: 0,
-    moveCooldowns: {},
-  });
+  let arceusPlate: ArceusPlateId | undefined;
+  let arceusPlateTurnsLeft: number | undefined;
+  let initialMove: EnemyMove;
+  let initialMoveIdx = 0;
+
+  if (isArceus) {
+    arceusPlate = ARCEUS_PLATE_ORDER[Math.floor(Math.random() * ARCEUS_PLATE_ORDER.length)];
+    arceusPlateTurnsLeft = 2;
+    const plateDef = ARCEUS_PLATES[arceusPlate];
+    initialMove =
+      plateDef.regularMoves[Math.floor(Math.random() * plateDef.regularMoves.length)];
+  } else {
+    const initialPick = pickNextEnemyMove(def, {
+      turnsActed: 0,
+      lastMoveId: null,
+      consecutiveCount: 0,
+      moveCooldowns: {},
+    });
+    initialMove = initialPick.move;
+    initialMoveIdx = initialPick.moveIndex;
+  }
 
   const startBlock =
     def.passive?.id === 'torrent_armor'
@@ -440,13 +468,13 @@ function createEnemyInstance(
     uid: nextUid('enemy'),
     defId: def.id,
     dexId: def.dexId,
-    name: def.name,
+    name: isArceus ? `${def.name} (试炼 Lv.${trialLevel})` : def.name,
     hp: scaledHp,
     maxHp: scaledHp,
     block: startBlock,
     statuses,
-    moveIndex: initialPick.moveIndex,
-    currentMove: initialPick.move,
+    moveIndex: initialMoveIdx,
+    currentMove: initialMove,
     isBoss,
     isElite,
     passive: def.passive,
@@ -456,6 +484,10 @@ function createEnemyInstance(
     consecutiveCount: 0,
     moveCooldowns: {},
     turnsActed: 0,
+    arceusPlate,
+    arceusPlateTurnsLeft,
+    arceusEraseCount: 0,
+    arceusTrialLevel: isArceus ? trialLevel : undefined,
   };
 }
 
@@ -767,6 +799,14 @@ function getTrainerIdForNode(nodeType: MapNodeType): string | null {
       return 'red';
     case 'boss_mewtwo':
       return 'mewtwo_boss';
+    case 'boss_dialga':
+      return 'dialga_guardian';
+    case 'boss_palkia':
+      return 'palkia_guardian';
+    case 'boss_giratina':
+      return 'giratina_guardian';
+    case 'boss_arceus':
+      return 'arceus_god';
     default:
       return null;
   }
@@ -960,6 +1000,11 @@ export function computeCardDamage(
     dmg += 3;
   }
 
+  // 炎帝永久祝福（仅阿尔宙斯试炼模式）：所有攻击牌伤害常驻 +2
+  if (run.arceusMode && run.activeBeastBlessings?.includes('entei')) {
+    dmg += 2;
+  }
+
   if (vals.doubleDmgIfPoisoned && targetEnemy && targetEnemy.statuses.poison > 0) {
     dmg *= 2;
   }
@@ -1025,7 +1070,15 @@ export function computeEnemyIntentDamage(
 ): number {
   if (!move.damage) return 0;
   const asc = getAscensionInfo(ascension);
-  let dmg = Math.round(move.damage * asc.enemyDmgMult) + enemy.statuses.strength;
+  // 阿尔宙斯独立无上限成长：每阶招式伤害 +5%（不叠 Lv.5 通用伤害倍率）
+  const dmgMult =
+    enemy.defId === 'arceus_god'
+      ? Math.pow(1.05, Math.max(1, enemy.arceusTrialLevel ?? 1) - 1)
+      : asc.enemyDmgMult;
+  let dmg = Math.round(move.damage * dmgMult) + enemy.statuses.strength;
+  if (enemy.arceusPlate === 'flame') {
+    dmg = Math.round(dmg * 1.2);
+  }
   if (enemy.passive?.id === 'no_guard' || hasAliveNoGuard(allEnemies)) {
     dmg = Math.round(dmg * 1.2);
   }
@@ -1178,7 +1231,9 @@ function applyMegaMewtwoYMemoryErase(
   discardPile: CardInstance[],
   erasedCards: CardInstance[],
   popups: FloatingPopup[],
-  log: CombatLogEntry[]
+  log: CombatLogEntry[],
+  eraseCount = 3,
+  sourceLabel = 'Mega 超梦 Y'
 ): {
   drawPile: CardInstance[];
   hand: CardInstance[];
@@ -1218,7 +1273,7 @@ function applyMegaMewtwoYMemoryErase(
   const chosenUids = new Set<string>();
   const pickFrom = (pool: TaggedCard[]) => {
     for (const entry of shuffle(pool)) {
-      if (chosen.length >= 3) break;
+      if (chosen.length >= eraseCount) break;
       if (chosenUids.has(entry.card.uid)) continue;
       chosen.push(entry);
       chosenUids.add(entry.card.uid);
@@ -1226,8 +1281,8 @@ function applyMegaMewtwoYMemoryErase(
   };
 
   pickFrom(primaryPool);
-  if (chosen.length < 3) pickFrom(secondaryPool);
-  if (chosen.length < 3) pickFrom(fallbackPool);
+  if (chosen.length < eraseCount) pickFrom(secondaryPool);
+  if (chosen.length < eraseCount) pickFrom(fallbackPool);
 
   if (chosen.length === 0) {
     return { drawPile, hand, discardPile, erasedCards, erasedNames: [] };
@@ -1251,7 +1306,7 @@ function applyMegaMewtwoYMemoryErase(
   });
   log.push({
     id: nextEventId(),
-    text: `🧬 Mega 超梦 Y 觉醒【记忆抹除】：本场战斗永久抹除了你的 ${newlyErased.length} 张招式「${erasedNames.join('、')}」（战后恢复）！`,
+    text: `🧬 ${sourceLabel} 发动【记忆抹除】：本场战斗永久抹除了你的 ${newlyErased.length} 张招式「${erasedNames.join('、')}」（战后恢复）！`,
     tone: 'damage',
   });
 
@@ -1345,12 +1400,17 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
   if (run.items.includes('muscle_band')) {
     playerStatuses.strength += 2;
   }
+  if (run.arceusMode && run.activeBeastBlessings?.includes('entei')) {
+    playerStatuses.strength += 1;
+  }
   if (run.items.includes('mystic_water')) {
     playerStatuses.waterPressure += 1;
   }
 
   const startBlock =
-    (run.items.includes('dragon_fang') ? 6 : 0) + (run.items.includes('fairy_feather') ? 6 : 0);
+    (run.items.includes('dragon_fang') ? 6 : 0) +
+    (run.items.includes('fairy_feather') ? 6 : 0) +
+    (run.arceusMode && run.activeBeastBlessings?.includes('suicune') ? 3 : 0);
 
   let enemies: EnemyInstance[] = [];
   let relayQueue: string[] = [];
@@ -1384,7 +1444,12 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
       : enc.trainerTitle;
     relayTotal = enc.roster.length;
     const [firstId, ...restIds] = enc.roster;
-    enemies = [createEnemyInstance(firstId, run.ascension, { isBoss: true })];
+    enemies = [
+      createEnemyInstance(firstId, run.ascension, {
+        isBoss: true,
+        arceusTrialLevel: run.arceusTrialLevel,
+      }),
+    ];
     relayQueue = restIds;
   } else if (nodeType === 'elite') {
     const eliteTier = run.act === 1 ? 'elite1' : run.act === 2 ? 'elite2' : 'elite3';
@@ -1417,11 +1482,13 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     playerStatuses.intangible = (playerStatuses.intangible ?? 0) + 1;
   }
   const reaperStartBonus = startsIntangible && run.items.includes('reaper_cloth') ? 1 : 0;
+  const raikouStartBonus = run.arceusMode && run.activeBeastBlessings?.includes('raikou') ? 1 : 0;
 
   const initialDrawCount =
     (run.items.includes('quick_claw') ? 7 : 5) +
     (stage.turnStartExtraDraw ?? 0) +
-    reaperStartBonus;
+    reaperStartBonus +
+    raikouStartBonus;
   const shuffledDeck = shuffle(run.deck.map((c) => ({ ...c, blessingStacks: 0, blessedDiscountApplied: false })));
   const drawn = drawCards(shuffledDeck, [], [], initialDrawCount);
   const popups: FloatingPopup[] = [];
@@ -1524,17 +1591,50 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     log
   );
 
+  let initDrawPile = drawn.drawPile;
+  let initHand = mindReadInit.hand;
+  let initDiscardPile = mindReadInit.discardPile;
+  let initErasedCards: CardInstance[] = [];
+
+  // 若阿尔宙斯开局恰好处于「神奇 × 妖怪石板」，立刻抹除 1 张非基础牌！
+  const arceusEnemy = enemies.find((e) => e.defId === 'arceus_god');
+  if (arceusEnemy && arceusEnemy.arceusPlate) {
+    const pDef = ARCEUS_PLATES[arceusEnemy.arceusPlate];
+    log.push({
+      id: nextEventId(),
+      text: `${pDef.icon} 阿尔宙斯唤出了【${pDef.name}】（${pDef.passiveSummary}）！`,
+      tone: 'system',
+    });
+    if (arceusEnemy.arceusPlate === 'mind_spooky') {
+      const erRes = applyMegaMewtwoYMemoryErase(
+        initDrawPile,
+        initHand,
+        initDiscardPile,
+        initErasedCards,
+        popups,
+        log,
+        1,
+        '阿尔宙斯 · 神奇×妖怪石板'
+      );
+      initDrawPile = erRes.drawPile;
+      initHand = erRes.hand;
+      initDiscardPile = erRes.discardPile;
+      initErasedCards = erRes.erasedCards;
+      arceusEnemy.arceusEraseCount = (arceusEnemy.arceusEraseCount ?? 0) + 1;
+    }
+  }
+
   return {
     turn: 1,
-    energy: 3 + reaperStartBonus,
+    energy: 3 + reaperStartBonus + raikouStartBonus,
     maxEnergy: 3,
     playerBlock: startBlock,
     playerStatuses,
-    drawPile: drawn.drawPile,
-    hand: mindReadInit.hand,
-    discardPile: mindReadInit.discardPile,
+    drawPile: initDrawPile,
+    hand: initHand,
+    discardPile: initDiscardPile,
     exhaustPile: [],
-    erasedCards: [],
+    erasedCards: initErasedCards,
     enemies,
     selectedCardUid: null,
     playedFireThisTurn: false,
@@ -1618,7 +1718,7 @@ function dealDamageToEnemy(
     });
   }
 
-  // 科拿 · 刺甲贝【坚硬外壳】：单次攻击最多受到 18 点伤害（多段/灼烧/剧毒/黑夜魔影可克制）
+  // 科拿 · 刺甲贝【坚硬外壳】：单次攻击最多受到 18 点伤害；阿尔宙斯【钢铁×翠绿石板】：单次限伤 22
   if (
     !options?.ignorePassives &&
     options?.isDirectAttack &&
@@ -1635,6 +1735,24 @@ function dealDamageToEnemy(
     log.push({
       id: nextEventId(),
       text: `🐚 ${enemy.name} 的【坚硬外壳】挡住了超额爆发，单次攻击伤害限制为 ${SHELL_ARMOR_CAP} 点！`,
+      tone: 'block',
+    });
+  } else if (
+    !options?.ignorePassives &&
+    options?.isDirectAttack &&
+    enemy.arceusPlate === 'iron_meadow' &&
+    remaining > 22
+  ) {
+    remaining = 22;
+    popups.push({
+      id: nextEventId(),
+      targetId: enemy.uid,
+      text: '🛡️ 钢翠石板限伤 22',
+      color: '#34d399',
+    });
+    log.push({
+      id: nextEventId(),
+      text: `🛡️ 阿尔宙斯的【钢铁 × 翠绿石板】生效，单次攻击伤害限制为 22 点！`,
       tone: 'block',
     });
   }
@@ -3479,22 +3597,27 @@ export function playCardInCombat(
   cardsToDraw +=
     extraDrawFromExhaust + extraDrawFromPsy + extraDrawFromReversal + extraDrawFromBlessing;
 
-  // 菊子·耿鬼【诅咒之躯】& Mega 超梦 Y【精神支配】：每当你打出 3 张牌，塞入污染牌！
+  // 菊子·耿鬼 / 骑拉帝纳【诅咒之躯】& 阿尔宙斯【神奇×妖怪石板】& Mega 超梦 Y【精神支配】：每打出 3 张牌塞入污染牌！
   for (let i = 0; i < enemies.length; i++) {
-    if (enemies[i].hp > 0 && enemies[i].passive?.id === 'cursed_body') {
+    if (
+      enemies[i].hp > 0 &&
+      (enemies[i].passive?.id === 'cursed_body' || enemies[i].arceusPlate === 'mind_spooky')
+    ) {
       const nextCount = (enemies[i].passiveCounter ?? 0) + 1;
       if (nextCount >= 3) {
         enemies[i].passiveCounter = 0;
         discardPile.push(createStatusCardInstance('status_nightmare'));
+        const label =
+          enemies[i].arceusPlate === 'mind_spooky' ? '🔮 妖超石板 +1噩梦!' : '👻 诅咒之躯 +1噩梦!';
         popups.push({
           id: nextEventId(),
           targetId: enemies[i].uid,
-          text: '👻 诅咒之躯 +1噩梦!',
+          text: label,
           color: '#c084fc',
         });
         log.push({
           id: nextEventId(),
-          text: `👻 ${enemies[i].name} 发动【诅咒之躯】：往你的弃牌堆塞入了 1 张「👻 噩梦」！`,
+          text: `👻 ${enemies[i].name} 干扰了你的心智：往你的弃牌堆塞入了 1 张「👻 噩梦」！`,
           tone: 'damage',
         });
       } else {
@@ -4156,7 +4279,12 @@ function finalizeEndPlayerTurn(run: RunState, retainedUids: string[]): RunState 
     let enemy = enemies[i];
     if (enemy.hp <= 0) continue;
 
-    enemy.block = 0;
+    // 阿尔宙斯【钢铁×翠绿石板】可保留最多 20 点未耗格挡！
+    if (enemy.arceusPlate === 'iron_meadow') {
+      enemy.block = Math.min(enemy.block, 20);
+    } else {
+      enemy.block = 0;
+    }
     // 冠军青绿·水箭龟【激流装甲】/ 超梦【超能护幕/精神支配】：每回合开始自带基础格挡
     if (enemy.passive?.id === 'torrent_armor') {
       enemy.block += 10;
@@ -4537,6 +4665,16 @@ function finalizeEndPlayerTurn(run: RunState, retainedUids: string[]): RunState 
           color: '#f59e0b',
         });
       }
+      // 阿尔宙斯【制裁光砾·雷冰】同时塞入 1 张静电
+      if (move.id === 'arc_judgment_zap_icicle') {
+        discardPile.push(createStatusCardInstance('status_static'));
+        popups.push({
+          id: nextEventId(),
+          targetId: 'player',
+          text: '⚡ +1 静电',
+          color: '#facc15',
+        });
+      }
 
       log.push({
         id: nextEventId(),
@@ -4544,30 +4682,82 @@ function finalizeEndPlayerTurn(run: RunState, retainedUids: string[]): RunState 
         tone: move.damage ? 'damage' : 'system',
       });
 
-      // Constrained weighted random AI: decrement cooldowns, apply move cooldown & consecutive counter
-      const nextCooldowns: Record<string, number> = {};
-      for (const [mId, rem] of Object.entries(enemy.moveCooldowns ?? {})) {
-        if (rem > 1) nextCooldowns[mId] = rem - 1;
-      }
-      if (move.cooldown && move.cooldown > 0) {
-        nextCooldowns[move.id] = move.cooldown;
-      }
-      const nextConsecutive = enemy.lastMoveId === move.id ? (enemy.consecutiveCount ?? 0) + 1 : 1;
-      const nextTurnsActed = (enemy.turnsActed ?? 0) + 1;
+      // 阿尔宙斯：每 2 回合切换石板（第 1 回合石板常规招 -> 第 2 回合对应制裁光砾 -> 切换新石板！）
+      if (enemy.defId === 'arceus_god' && enemy.arceusPlate) {
+        const turnsLeft = enemy.arceusPlateTurnsLeft ?? 2;
+        enemy.lastMoveId = move.id;
+        enemy.turnsActed = (enemy.turnsActed ?? 0) + 1;
 
-      const enemyMoves = getEnemyMoveList(enemy);
-      const picked = pickNextEnemyMoveFromList(enemyMoves, {
-        turnsActed: nextTurnsActed,
-        lastMoveId: move.id,
-        consecutiveCount: nextConsecutive,
-        moveCooldowns: nextCooldowns,
-      });
-      enemy.moveCooldowns = nextCooldowns;
-      enemy.lastMoveId = move.id;
-      enemy.consecutiveCount = nextConsecutive;
-      enemy.turnsActed = nextTurnsActed;
-      enemy.moveIndex = picked.moveIndex;
-      enemy.currentMove = picked.move;
+        if (turnsLeft > 1) {
+          enemy.arceusPlateTurnsLeft = 1;
+          enemy.currentMove = ARCEUS_PLATES[enemy.arceusPlate].judgmentMove;
+        } else {
+          const otherPlates = ARCEUS_PLATE_ORDER.filter((p) => p !== enemy.arceusPlate);
+          const nextPlate = otherPlates[Math.floor(Math.random() * otherPlates.length)];
+          const nextPlateDef = ARCEUS_PLATES[nextPlate];
+          enemy.arceusPlate = nextPlate;
+          enemy.arceusPlateTurnsLeft = 2;
+          enemy.passiveCounter = 0;
+          enemy.currentMove =
+            nextPlateDef.regularMoves[
+              Math.floor(Math.random() * nextPlateDef.regularMoves.length)
+            ];
+          popups.push({
+            id: nextEventId(),
+            targetId: enemy.uid,
+            text: `${nextPlateDef.icon} 切换【${nextPlateDef.name}】!`,
+            color: nextPlateDef.color,
+          });
+          log.push({
+            id: nextEventId(),
+            text: `✨ 阿尔宙斯切换石板 → ${nextPlateDef.icon}【${nextPlateDef.name}】（${nextPlateDef.passiveSummary}）！`,
+            tone: 'system',
+          });
+
+          // 切换至【神奇×妖怪石板】：永久抹除 1 张非基础牌（单场最多 3 次防删光牌库）
+          if (nextPlate === 'mind_spooky' && (enemy.arceusEraseCount ?? 0) < 3) {
+            const erRes = applyMegaMewtwoYMemoryErase(
+              drawPile,
+              [],
+              discardPile,
+              erasedCards,
+              popups,
+              log,
+              1,
+              '阿尔宙斯 · 神奇×妖怪石板'
+            );
+            drawPile = erRes.drawPile;
+            discardPile = erRes.discardPile;
+            erasedCards = erRes.erasedCards;
+            enemy.arceusEraseCount = (enemy.arceusEraseCount ?? 0) + 1;
+          }
+        }
+      } else {
+        // Constrained weighted random AI: decrement cooldowns, apply move cooldown & consecutive counter
+        const nextCooldowns: Record<string, number> = {};
+        for (const [mId, rem] of Object.entries(enemy.moveCooldowns ?? {})) {
+          if (rem > 1) nextCooldowns[mId] = rem - 1;
+        }
+        if (move.cooldown && move.cooldown > 0) {
+          nextCooldowns[move.id] = move.cooldown;
+        }
+        const nextConsecutive = enemy.lastMoveId === move.id ? (enemy.consecutiveCount ?? 0) + 1 : 1;
+        const nextTurnsActed = (enemy.turnsActed ?? 0) + 1;
+
+        const enemyMoves = getEnemyMoveList(enemy);
+        const picked = pickNextEnemyMoveFromList(enemyMoves, {
+          turnsActed: nextTurnsActed,
+          lastMoveId: move.id,
+          consecutiveCount: nextConsecutive,
+          moveCooldowns: nextCooldowns,
+        });
+        enemy.moveCooldowns = nextCooldowns;
+        enemy.lastMoveId = move.id;
+        enemy.consecutiveCount = nextConsecutive;
+        enemy.turnsActed = nextTurnsActed;
+        enemy.moveIndex = picked.moveIndex;
+        enemy.currentMove = picked.move;
+      }
     }
 
     // 2. End-of-enemy-turn DOTs: Burn (decays -1), Poison (true dmg + escalates +1!), Leech Seed (drains!)
@@ -4679,6 +4869,20 @@ function finalizeEndPlayerTurn(run: RunState, retainedUids: string[]): RunState 
           id: nextEventId(),
           text: `🎵 灭亡之歌倒计时归零！对 ${enemy.name} 造成了 ${perishDmg} 点终结真伤！`,
           tone: 'damage',
+        });
+      }
+    }
+
+    // 阿尔宙斯【钢铁 × 翠绿石板】：回合结束自动回复 12 HP！
+    if (enemy.hp > 0 && enemy.arceusPlate === 'iron_meadow') {
+      const regen = Math.min(12, enemy.maxHp - enemy.hp);
+      if (regen > 0) {
+        enemy.hp += regen;
+        popups.push({
+          id: nextEventId(),
+          targetId: enemy.uid,
+          text: `🌿 钢翠再生 +${regen}`,
+          color: '#34d399',
         });
       }
     }
@@ -5006,8 +5210,10 @@ function finalizeEndPlayerTurn(run: RunState, retainedUids: string[]): RunState 
     }
   }
 
-  // 护盾留存（杰尼龟线「激流」& Mega 妙蛙花「厚脂肪」）
-  const retainedBlock = Math.min(playerBlock, stage.blockRetainCap);
+  // 护盾留存（杰尼龟线「激流」）+ 水君清泉祝福（每回合 +3 基础格挡）
+  const suicuneTurnBlock =
+    run.arceusMode && run.activeBeastBlessings?.includes('suicune') ? 3 : 0;
+  const retainedBlock = Math.min(playerBlock, stage.blockRetainCap) + suicuneTurnBlock;
   if (retainedBlock > 0) {
     log.push({
       id: nextEventId(),

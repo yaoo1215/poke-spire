@@ -363,7 +363,20 @@ export type EnemyPassiveId =
   | 'torrent_armor'
   | 'thick_fat'
   | 'psychic_barrier'
-  | 'mind_control';
+  | 'mind_control'
+  | 'arceus_multitype';
+
+export type ArceusPlateId = 'flame' | 'iron_meadow' | 'zap_icicle' | 'mind_spooky';
+
+export type BeastId = 'raikou' | 'entei' | 'suicune';
+
+export type CreationBlessingId =
+  | 'relic_gold'
+  | 'forge_uncommon'
+  | 'rare_hp'
+  | 'golden_temple'
+  | 'purify_deck'
+  | 'divine_supply';
 
 export interface EnemyPassiveDef {
   id: EnemyPassiveId;
@@ -440,6 +453,11 @@ export interface EnemyInstance {
   consecutiveCount: number;
   moveCooldowns: Record<string, number>;
   turnsActed: number;
+  // Arceus Multitype Plate system
+  arceusPlate?: ArceusPlateId;
+  arceusPlateTurnsLeft?: number;
+  arceusEraseCount?: number;
+  arceusTrialLevel?: number;
 }
 
 export interface HeldItemDefinition {
@@ -466,7 +484,11 @@ export type MapNodeType =
   | 'boss_champion'
   | 'boss_red'
   | 'boss_mirror'
-  | 'boss_mewtwo';
+  | 'boss_mewtwo'
+  | 'boss_dialga'
+  | 'boss_palkia'
+  | 'boss_giratina'
+  | 'boss_arceus';
 
 export interface MapNode {
   id: string;
@@ -579,6 +601,7 @@ export interface RewardState {
   advanceToAct?: number;
   unlockRedChallenge?: boolean;
   enterMewtwoDialogue?: 'before_mirror' | 'before_mewtwo';
+  enterArceusDialogue?: boolean;
   nextRarePityOffset?: number;
 }
 
@@ -602,6 +625,8 @@ export interface EventDefinition {
   id: string;
   title: string;
   icon: string;
+  spriteDexId?: number;
+  beastId?: BeastId;
   description: string;
   choices: EventChoice[];
 }
@@ -627,12 +652,16 @@ export interface MetaProgress {
   unlockedPokemon: string[];
   redDefeated: boolean;
   mewtwoDefeated?: boolean;
+  arceusTrialLevel?: number;
+  arceusBestByPokemon?: Record<string, number>;
+  beastAffinity?: Record<BeastId, number>;
   totalRuns: number;
   totalWins: number;
 }
 
 export type GameScreen =
   | 'title'
+  | 'arceus_blessing'
   | 'map'
   | 'combat'
   | 'reward'
@@ -643,6 +672,7 @@ export type GameScreen =
   | 'event'
   | 'red_invite'
   | 'mewtwo_dialogue'
+  | 'arceus_dialogue'
   | 'victory'
   | 'defeat';
 
@@ -652,6 +682,13 @@ export interface RunState {
   mewtwoMode?: boolean;
   mewtwoDialoguePhase?: 'before_mirror' | 'before_mewtwo' | null;
   defeatedMewtwo?: boolean;
+  arceusMode?: boolean;
+  arceusTrialLevel?: number;
+  defeatedArceus?: boolean;
+  arceusBlessingChoices?: CreationBlessingId[];
+  chosenArceusBlessing?: CreationBlessingId | null;
+  activeBeastBlessings?: BeastId[];
+  pendingBeastAffinityGain?: BeastId | null;
   act: number;
   pokemonLineId: string;
   stageIndex: number;

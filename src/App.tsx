@@ -3,6 +3,8 @@ import { CombatScreen } from './components/CombatScreen';
 import { DeckModal } from './components/DeckModal';
 import { MapScreen } from './components/MapScreen';
 import {
+  ArceusBlessingScreen,
+  ArceusDialogueScreen,
   CenterScreen,
   EndScreen,
   EventScreen,
@@ -24,6 +26,7 @@ import {
   resolveScryInCombat,
 } from './engine/combatEngine';
 import {
+  applyCreationBlessing,
   applyEvolution,
   createCardInstance,
   createNewRun,
@@ -31,19 +34,21 @@ import {
   generateCombatReward,
   resolveEventCardPick,
   resolveEventChoice,
+  startArceusFinalBattle,
   startMewtwoFinalBattle,
   startMirrorBattle,
   startSecretRedBattle,
   transitionToNextAct,
 } from './engine/runEngine';
 import {
+  DEFAULT_BEAST_AFFINITY,
   importMetaBackupCode,
   loadMeta,
   loadSavedRun,
   RUN_SAVE_KEY,
   saveMeta,
 } from './engine/storage';
-import { MetaProgress, RunState } from './types/game';
+import { BeastId, CreationBlessingId, MetaProgress, RunState } from './types/game';
 
 export const App: React.FC = () => {
   const [meta, setMeta] = useState<MetaProgress>(() => loadMeta());
@@ -52,6 +57,7 @@ export const App: React.FC = () => {
     () => loadMeta().maxUnlockedAscension
   );
   const [selectedMewtwoMode, setSelectedMewtwoMode] = useState<boolean>(false);
+  const [selectedArceusMode, setSelectedArceusMode] = useState<boolean>(false);
   const [savedRun, setSavedRun] = useState<RunState | null>(() => loadSavedRun());
   const [unlockedNextAsc, setUnlockedNextAsc] = useState<number | null>(null);
   const [run, setRun] = useState<RunState>(() => ({
@@ -91,7 +97,12 @@ export const App: React.FC = () => {
   );
 
   const recordVictoryMeta = useCallback(
-    (ascension: number, defeatedRed: boolean, defeatedMewtwo = false) => {
+    (
+      ascension: number,
+      defeatedRed: boolean,
+      defeatedMewtwo = false,
+      arceusClear?: { trialLevel: number; pokemonLineId: string }
+    ) => {
       setMeta((prev) => {
         const nextUnlock =
           ascension >= prev.maxUnlockedAscension && ascension < MAX_ASCENSION
@@ -107,6 +118,17 @@ export const App: React.FC = () => {
           defeatedMewtwo && !prev.unlockedPokemon.includes('mewtwo')
             ? [...prev.unlockedPokemon, 'mewtwo']
             : prev.unlockedPokemon;
+
+        let nextArceusLevel = prev.arceusTrialLevel ?? 1;
+        const nextBestByPoke: Record<string, number> = { ...(prev.arceusBestByPokemon ?? {}) };
+        if (arceusClear) {
+          nextArceusLevel = Math.max(nextArceusLevel, arceusClear.trialLevel + 1);
+          nextBestByPoke[arceusClear.pokemonLineId] = Math.max(
+            nextBestByPoke[arceusClear.pokemonLineId] ?? 0,
+            arceusClear.trialLevel
+          );
+        }
+
         const next: MetaProgress = {
           ...prev,
           maxUnlockedAscension: nextUnlock,
@@ -114,6 +136,8 @@ export const App: React.FC = () => {
           unlockedPokemon,
           redDefeated: prev.redDefeated || defeatedRed,
           mewtwoDefeated: Boolean(prev.mewtwoDefeated || defeatedMewtwo),
+          arceusTrialLevel: nextArceusLevel,
+          arceusBestByPokemon: nextBestByPoke,
           totalWins: prev.totalWins + 1,
         };
         saveMeta(next);
@@ -124,23 +148,50 @@ export const App: React.FC = () => {
   );
 
   const startRunAtLevel = useCallback(
-    (level: number, starterId = selectedStarter, mewtwoMode = false) => {
+    (level: number, starterId = selectedStarter, mewtwoMode = false, arceusMode = false) => {
       setDeckModalOpen(false);
       setUnlockedNextAsc(null);
-      setSelectedAscension(mewtwoMode ? 5 : level);
+      setSelectedAscension(mewtwoMode || arceusMode ? 5 : level);
       setMeta((prev) => {
         const next = { ...prev, totalRuns: prev.totalRuns + 1 };
         saveMeta(next);
         return next;
       });
-      setRun(createNewRun(starterId, level, mewtwoMode));
+      setRun(
+        createNewRun(
+          starterId,
+          level,
+          arceusMode ? false : mewtwoMode,
+          arceusMode
+            ? {
+                arceusMode: true,
+                trialLevel: meta.arceusTrialLevel ?? 1,
+                beastAffinity: meta.beastAffinity ?? DEFAULT_BEAST_AFFINITY,
+              }
+            : undefined
+        )
+      );
     },
-    [selectedStarter]
+    [selectedStarter, meta.arceusTrialLevel, meta.beastAffinity]
   );
 
   const handleStartNewRun = useCallback(() => {
-    startRunAtLevel(selectedAscension, selectedStarter, selectedMewtwoMode);
-  }, [selectedAscension, selectedStarter, selectedMewtwoMode, startRunAtLevel]);
+    startRunAtLevel(selectedAscension, selectedStarter, selectedMewtwoMode, selectedArceusMode);
+  }, [selectedAscension, selectedStarter, selectedMewtwoMode, selectedArceusMode, startRunAtLevel]);
+
+  const handleToggleMewtwoMode = useCallback((enabled: boolean) => {
+    setSelectedMewtwoMode(enabled);
+    if (enabled) setSelectedArceusMode(false);
+  }, []);
+
+  const handleToggleArceusMode = useCallback((enabled: boolean) => {
+    setSelectedArceusMode(enabled);
+    if (enabled) setSelectedMewtwoMode(false);
+  }, []);
+
+  const handleChooseCreationBlessing = useCallback((blessingId: CreationBlessingId) => {
+    setRun((prev) => applyCreationBlessing(prev, blessingId));
+  }, []);
 
   const handleResumeRun = useCallback(() => {
     if (!savedRun) return;
@@ -157,9 +208,12 @@ export const App: React.FC = () => {
     }));
   }, []);
 
-  const handleSelectNode = useCallback((nodeId: string) => {
-    setRun((prev) => enterMapNode(prev, nodeId));
-  }, []);
+  const handleSelectNode = useCallback(
+    (nodeId: string) => {
+      setRun((prev) => enterMapNode(prev, nodeId, meta.beastAffinity ?? DEFAULT_BEAST_AFFINITY));
+    },
+    [meta.beastAffinity]
+  );
 
   const handlePlayCard = useCallback((cardUid: string, targetEnemyUid?: string) => {
     setRun((prev) => playCardInCombat(prev, cardUid, targetEnemyUid));
@@ -255,6 +309,24 @@ export const App: React.FC = () => {
 
       const nodeType = prev.combat?.nodeType;
 
+      // 击败创世神阿尔宙斯 -> 试炼阶数永久 +1，记录该精灵冲层记录！
+      if (nodeType === 'boss_arceus') {
+        const clearedLevel = prev.arceusTrialLevel ?? 1;
+        recordVictoryMeta(prev.ascension, false, false, {
+          trialLevel: clearedLevel,
+          pokemonLineId: prev.pokemonLineId,
+        });
+        return {
+          ...prev,
+          gold: nextGold,
+          items: nextItems,
+          defeatedArceus: true,
+          screen: 'victory',
+          combat: null,
+          reward: null,
+        };
+      }
+
       // 击败超梦终极战 -> 终极胜利 & 永久解锁超梦！
       if (nodeType === 'boss_mewtwo') {
         recordVictoryMeta(prev.ascension, false, true);
@@ -320,7 +392,7 @@ export const App: React.FC = () => {
         };
       }
 
-      // 前三位四天王战后进化
+      // 前三位四天王 / 三位龙神守护者战后进化
       if (prev.reward.pendingEvolutionToStage !== undefined) {
         return {
           ...prev,
@@ -332,6 +404,19 @@ export const App: React.FC = () => {
             goldClaimed: true,
             itemClaimed: true,
           },
+        };
+      }
+
+      // 阿尔宙斯试炼：击败骑拉帝纳（无需进化如超梦时）直接满血进入初始之间！
+      if (prev.reward.enterArceusDialogue) {
+        return {
+          ...prev,
+          gold: nextGold,
+          items: nextItems,
+          hp: prev.maxHp,
+          screen: 'arceus_dialogue',
+          combat: null,
+          reward: null,
         };
       }
 
@@ -371,6 +456,10 @@ export const App: React.FC = () => {
       }
       return { ...prev, screen: 'map', mewtwoDialoguePhase: null };
     });
+  }, []);
+
+  const handleProceedArceusDialogue = useCallback(() => {
+    setRun((prev) => startArceusFinalBattle(prev));
   }, []);
 
   const handleFightRed = useCallback(() => {
@@ -413,7 +502,45 @@ export const App: React.FC = () => {
   }, []);
 
   const handleEventChoose = useCallback((choiceId: string) => {
-    setRun((prev) => resolveEventChoice(prev, choiceId));
+    setRun((prev) => {
+      const next = resolveEventChoice(prev, choiceId);
+      const gainedBeast: BeastId | null = next.pendingBeastAffinityGain ?? null;
+      if (gainedBeast) {
+        let justUnlocked = false;
+        setMeta((mPrev) => {
+          const curAff = mPrev.beastAffinity ?? { ...DEFAULT_BEAST_AFFINITY };
+          const beforeVal = curAff[gainedBeast] ?? 0;
+          const afterVal = Math.min(3, beforeVal + 1);
+          if (beforeVal < 3 && afterVal >= 3) {
+            justUnlocked = true;
+          }
+          const updatedMeta: MetaProgress = {
+            ...mPrev,
+            beastAffinity: { ...curAff, [gainedBeast]: afterVal },
+          };
+          saveMeta(updatedMeta);
+          return updatedMeta;
+        });
+
+        // 若刚刚达到 3/3 满好感，在本局立刻激活该圣兽祝福！
+        const curBlessings = next.activeBeastBlessings ?? [];
+        const updatedBlessings =
+          justUnlocked && !curBlessings.includes(gainedBeast)
+            ? [...curBlessings, gainedBeast]
+            : curBlessings;
+        const suicuneBonus =
+          justUnlocked && gainedBeast === 'suicune' && !curBlessings.includes('suicune') ? 12 : 0;
+
+        return {
+          ...next,
+          maxHp: next.maxHp + suicuneBonus,
+          hp: next.hp + suicuneBonus,
+          activeBeastBlessings: updatedBlessings,
+          pendingBeastAffinityGain: null,
+        };
+      }
+      return next;
+    });
   }, []);
 
   const handleEventPickCard = useCallback((cardUid: string) => {
@@ -540,20 +667,26 @@ export const App: React.FC = () => {
           selectedStarter={selectedStarter}
           selectedAscension={selectedAscension}
           selectedMewtwoMode={selectedMewtwoMode}
+          selectedArceusMode={selectedArceusMode}
           meta={meta}
           hasSavedRun={Boolean(savedRun)}
           savedRunSummary={
             savedRun
-              ? `${getPokemonStage(savedRun.pokemonLineId, savedRun.stageIndex).name} · ${savedRun.mewtwoMode ? '超梦异变 ' : ''}Act ${savedRun.act}`
+              ? `${getPokemonStage(savedRun.pokemonLineId, savedRun.stageIndex).name} · ${savedRun.arceusMode ? `创世试炼 Lv.${savedRun.arceusTrialLevel ?? 1} ` : savedRun.mewtwoMode ? '超梦异变 ' : ''}Act ${savedRun.act}`
               : undefined
           }
           onChangeStarter={setSelectedStarter}
           onChangeAscension={setSelectedAscension}
-          onToggleMewtwoMode={setSelectedMewtwoMode}
+          onToggleMewtwoMode={handleToggleMewtwoMode}
+          onToggleArceusMode={handleToggleArceusMode}
           onImportBackup={handleImportBackup}
           onStart={handleStartNewRun}
           onResume={handleResumeRun}
         />
+      )}
+
+      {run.screen === 'arceus_blessing' && (
+        <ArceusBlessingScreen run={run} onChooseBlessing={handleChooseCreationBlessing} />
       )}
 
       {run.screen === 'map' && <MapScreen run={run} onSelectNode={handleSelectNode} />}
@@ -615,6 +748,10 @@ export const App: React.FC = () => {
           run={run}
           onProceed={handleProceedMewtwoDialogue}
         />
+      )}
+
+      {run.screen === 'arceus_dialogue' && (
+        <ArceusDialogueScreen run={run} onProceed={handleProceedArceusDialogue} />
       )}
 
       {run.screen === 'center' && (

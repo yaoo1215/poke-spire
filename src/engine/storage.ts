@@ -1,12 +1,18 @@
 import { MAX_ASCENSION } from '../data/ascension';
-import { MetaProgress, RunState } from '../types/game';
+import { BeastId, MetaProgress, RunState } from '../types/game';
 
 export const RUN_SAVE_KEY = 'poke-spire-run-v4';
 export const META_SAVE_KEY = 'poke-spire-meta-v1';
 
-export const CURRENT_META_SCHEMA = 2;
+export const CURRENT_META_SCHEMA = 3;
 
 export const DEFAULT_STARTERS = ['charmander', 'squirtle', 'bulbasaur', 'gastly', 'snivy', 'togepi'];
+
+export const DEFAULT_BEAST_AFFINITY: Record<BeastId, number> = {
+  raikou: 0,
+  entei: 0,
+  suicune: 0,
+};
 
 export const DEFAULT_META: MetaProgress = {
   schemaVersion: CURRENT_META_SCHEMA,
@@ -15,6 +21,9 @@ export const DEFAULT_META: MetaProgress = {
   unlockedPokemon: [...DEFAULT_STARTERS],
   redDefeated: false,
   mewtwoDefeated: false,
+  arceusTrialLevel: 1,
+  arceusBestByPokemon: {},
+  beastAffinity: { ...DEFAULT_BEAST_AFFINITY },
   totalRuns: 0,
   totalWins: 0,
 };
@@ -43,6 +52,23 @@ export function migrateMeta(raw: unknown): MetaProgress {
       ).sort((a, b) => a - b)
     : [];
 
+  const rawBest =
+    obj.arceusBestByPokemon && typeof obj.arceusBestByPokemon === 'object'
+      ? obj.arceusBestByPokemon
+      : {};
+  const arceusBestByPokemon: Record<string, number> = {};
+  for (const [k, v] of Object.entries(rawBest)) {
+    if (typeof v === 'number' && v >= 1) {
+      arceusBestByPokemon[k] = Math.floor(v);
+    }
+  }
+  const rawAff =
+    obj.beastAffinity && typeof obj.beastAffinity === 'object'
+      ? (obj.beastAffinity as Partial<Record<BeastId, number>>)
+      : {};
+  const clampAff = (v: unknown) =>
+    typeof v === 'number' ? Math.max(0, Math.min(3, Math.floor(v))) : 0;
+
   return {
     schemaVersion: CURRENT_META_SCHEMA,
     maxUnlockedAscension: Math.max(
@@ -53,6 +79,16 @@ export function migrateMeta(raw: unknown): MetaProgress {
     unlockedPokemon: mergedUnlocked,
     redDefeated: Boolean(obj.redDefeated),
     mewtwoDefeated: Boolean(obj.mewtwoDefeated),
+    arceusTrialLevel:
+      typeof obj.arceusTrialLevel === 'number' && obj.arceusTrialLevel >= 1
+        ? Math.floor(obj.arceusTrialLevel)
+        : 1,
+    arceusBestByPokemon,
+    beastAffinity: {
+      raikou: clampAff(rawAff.raikou),
+      entei: clampAff(rawAff.entei),
+      suicune: clampAff(rawAff.suicune),
+    },
     totalRuns: typeof obj.totalRuns === 'number' && obj.totalRuns >= 0 ? obj.totalRuns : 0,
     totalWins: typeof obj.totalWins === 'number' && obj.totalWins >= 0 ? obj.totalWins : 0,
   };
@@ -124,6 +160,13 @@ export function importMetaBackupCode(
 
     const imported = migrateMeta(parsed);
     // 合并策略：取两者进度并集与最高值，避免误导入旧码导致已解锁内容回退！
+    const mergedBest: Record<string, number> = { ...(current.arceusBestByPokemon ?? {}) };
+    for (const [k, v] of Object.entries(imported.arceusBestByPokemon ?? {})) {
+      mergedBest[k] = Math.max(mergedBest[k] ?? 0, v);
+    }
+    const curAff = current.beastAffinity ?? DEFAULT_BEAST_AFFINITY;
+    const impAff = imported.beastAffinity ?? DEFAULT_BEAST_AFFINITY;
+
     const merged: MetaProgress = {
       schemaVersion: CURRENT_META_SCHEMA,
       maxUnlockedAscension: Math.max(
@@ -138,6 +181,13 @@ export function importMetaBackupCode(
       ),
       redDefeated: current.redDefeated || imported.redDefeated,
       mewtwoDefeated: Boolean(current.mewtwoDefeated || imported.mewtwoDefeated),
+      arceusTrialLevel: Math.max(current.arceusTrialLevel ?? 1, imported.arceusTrialLevel ?? 1),
+      arceusBestByPokemon: mergedBest,
+      beastAffinity: {
+        raikou: Math.max(curAff.raikou ?? 0, impAff.raikou ?? 0),
+        entei: Math.max(curAff.entei ?? 0, impAff.entei ?? 0),
+        suicune: Math.max(curAff.suicune ?? 0, impAff.suicune ?? 0),
+      },
       totalRuns: Math.max(current.totalRuns, imported.totalRuns),
       totalWins: Math.max(current.totalWins, imported.totalWins),
     };

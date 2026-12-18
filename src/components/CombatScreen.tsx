@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, Crown, Shield, Sparkles, Swords } from 'lucide-react';
 import { getCardDef } from '../data/cards';
+import { ARCEUS_PLATES } from '../data/enemies';
+import { BEAST_BLESSING_INFO } from '../data/events';
 import { getPokemonStage } from '../data/pokemon';
 import {
   computeCardDamage,
@@ -206,6 +208,29 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
       liveSuffix = enemy.isMirror ? ' · +12盾/回合' : ' · +12盾 · 读心弃牌';
     } else if (enemy.passive.id === 'mind_control') {
       liveSuffix = ` ${enemy.passiveCounter ?? 0}/3 · 读心/抹除`;
+    } else if (enemy.passive.id === 'arceus_multitype' && enemy.arceusPlate) {
+      const plate = ARCEUS_PLATES[enemy.arceusPlate];
+      const phaseHint =
+        (enemy.arceusPlateTurnsLeft ?? 2) <= 1 ? ' · 下回合切换' : ' · 下回合制裁光砾';
+      const extraInfo =
+        enemy.arceusPlate === 'mind_spooky' ? ` · 噩梦 ${enemy.passiveCounter ?? 0}/3` : '';
+      return (
+        <div
+          className="boss-passive-badge"
+          style={{
+            borderColor: `${plate.color}bb`,
+            color: plate.color,
+            background: 'rgba(15, 23, 42, 0.9)',
+          }}
+          title={`【${plate.name}】${plate.passiveSummary}`}
+        >
+          <span>{plate.icon}</span>
+          <span>
+            【{plate.name}】{extraInfo}
+            {phaseHint}
+          </span>
+        </div>
+      );
     }
 
     const inactive = enemy.passive.id === 'multiscale' && !enemy.multiscaleReady;
@@ -478,6 +503,19 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
             {(combat.playerStatuses.luckyChant ?? 0) > 0 && (
               <span className="status-chip sunny">🍀 幸运咒语</span>
             )}
+            {run.arceusMode &&
+              (run.activeBeastBlessings ?? []).map((bid) => {
+                const info = BEAST_BLESSING_INFO[bid];
+                return (
+                  <span
+                    key={bid}
+                    className="status-chip sunny"
+                    title={`${info.name} · ${info.blessingTitle}：${info.blessingDesc}`}
+                  >
+                    {info.icon} {info.name}祝福
+                  </span>
+                );
+              })}
             {combat.playerStatuses.strength > 0 && (
               <span className="status-chip strength">力量 +{combat.playerStatuses.strength}</span>
             )}
@@ -539,7 +577,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
 
                 <div
                   key={`${enemy.uid}-${combat.lastAnimKey}`}
-                  className={`sprite-stage ${enemy.isBoss || enemy.isElite ? 'boss' : ''} ${enemy.isMirror ? 'mirror-enemy-sprite' : ''} ${wasHit ? 'anim-hit-shake' : ''}`}
+                  className={`sprite-stage ${enemy.isBoss || enemy.isElite ? 'boss' : ''} ${enemy.isMirror ? 'mirror-enemy-sprite' : ''} ${enemy.arceusPlate ? `arceus-plate-${enemy.arceusPlate}` : ''} ${wasHit ? 'anim-hit-shake' : ''}`}
                 >
                   <div className="popup-stack">
                     {enemyPopups.map((p) => (

@@ -29,7 +29,25 @@ export const ACT_TITLES: Record<number, { name: string; subtitle: string; bossHi
   },
 };
 
-function getActBlueprints(act: number, extraElite: boolean): FloorBlueprint[] {
+export const ARCEUS_ACT_TITLES: Record<number, { name: string; subtitle: string; bossHint: string }> = {
+  1: {
+    name: '第一神域 · 时间回廊',
+    subtitle: '构筑神域流派，途中随机事件有概率邂逅三圣兽！',
+    bossHint: '关底守护者：💎 时间之神 · 帝牙卢卡 → 触发一阶进化',
+  },
+  2: {
+    name: '第二神域 · 裂空星界',
+    subtitle: '猎杀精英搜集道具，突破时空守护者的试炼',
+    bossHint: '关底守护者：🌌 空间之神 · 帕路奇亚 → 触发终阶进化',
+  },
+  3: {
+    name: '第三神域 · 毁坏世界',
+    subtitle: '整备完全体卡组，突破反转世界直面创世神！',
+    bossHint: '关底守护者：🌑 反转之神 · 骑拉帝纳 → 终极觉醒 ➔ 满血直面阿尔宙斯！',
+  },
+};
+
+function getActBlueprints(act: number, extraElite: boolean, arceusMode = false): FloorBlueprint[] {
   if (act === 1) {
     return [
       {
@@ -88,7 +106,11 @@ function getActBlueprints(act: number, extraElite: boolean): FloorBlueprint[] {
       },
       {
         floor: 8,
-        nodes: [{ col: 1, type: 'boss_lorelei', label: '四天王 · 科拿（3只车轮战）' }],
+        nodes: [
+          arceusMode
+            ? { col: 1, type: 'boss_dialga', label: '💎 时间守护者 · 帝牙卢卡' }
+            : { col: 1, type: 'boss_lorelei', label: '四天王 · 科拿（3只车轮战）' },
+        ],
       },
     ];
   }
@@ -151,7 +173,11 @@ function getActBlueprints(act: number, extraElite: boolean): FloorBlueprint[] {
       },
       {
         floor: 8,
-        nodes: [{ col: 1, type: 'boss_bruno', label: '四天王 · 希巴（3只车轮战）' }],
+        nodes: [
+          arceusMode
+            ? { col: 1, type: 'boss_palkia', label: '🌌 空间守护者 · 帕路奇亚' }
+            : { col: 1, type: 'boss_bruno', label: '四天王 · 希巴（3只车轮战）' },
+        ],
       },
     ];
   }
@@ -214,7 +240,11 @@ function getActBlueprints(act: number, extraElite: boolean): FloorBlueprint[] {
       },
       {
         floor: 8,
-        nodes: [{ col: 1, type: 'boss_agatha', label: '四天王 · 菊子（3只车轮战）' }],
+        nodes: [
+          arceusMode
+            ? { col: 1, type: 'boss_giratina', label: '🌑 反转守护者 · 骑拉帝纳' }
+            : { col: 1, type: 'boss_agatha', label: '四天王 · 菊子（3只车轮战）' },
+        ],
       },
     ];
   }
@@ -240,9 +270,9 @@ function getActBlueprints(act: number, extraElite: boolean): FloorBlueprint[] {
   ];
 }
 
-export function generateActMap(act: number, ascension: number): MapNode[] {
+export function generateActMap(act: number, ascension: number, arceusMode = false): MapNode[] {
   const asc = getAscensionInfo(ascension);
-  const blueprints = getActBlueprints(act, asc.extraElite);
+  const blueprints = getActBlueprints(act, asc.extraElite, arceusMode);
   const nodes: MapNode[] = [];
   const byFloor = new Map<number, MapNode[]>();
 
