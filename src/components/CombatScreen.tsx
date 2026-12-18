@@ -201,7 +201,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
     } else if (enemy.passive.id === 'no_guard') {
       liveSuffix = ' · 攻+20%';
     } else if (enemy.passive.id === 'torrent_armor') {
-      liveSuffix = ' · +10盾/回合';
+      liveSuffix = enemy.defId === 'guardian_dialga' ? ' · +5盾/回合' : ' · +10盾/回合';
     } else if (enemy.passive.id === 'thick_fat') {
       liveSuffix = ' · 烧/霜减半';
     } else if (enemy.passive.id === 'psychic_barrier') {

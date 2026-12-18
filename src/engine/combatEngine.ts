@@ -403,9 +403,10 @@ function applyEnemyEntryPassives(
         tone: 'damage',
       });
     } else if (enemy.passive?.id === 'torrent_armor') {
+      const blkAmt = enemy.defId === 'guardian_dialga' ? 5 : 10;
       log.push({
         id: nextEventId(),
-        text: `🛡️ ${enemy.name} 发动【激流装甲】：每回合自带 10 点基础格挡！`,
+        text: `🛡️ ${enemy.name} 发动【${enemy.passive.name}】：每回合自带 ${blkAmt} 点基础格挡！`,
         tone: 'block',
       });
     }
@@ -459,7 +460,9 @@ function createEnemyInstance(
 
   const startBlock =
     def.passive?.id === 'torrent_armor'
-      ? 10
+      ? def.id === 'guardian_dialga'
+        ? 5
+        : 10
       : def.passive?.id === 'psychic_barrier' || def.passive?.id === 'mind_control'
         ? 12
         : 0;
@@ -4285,13 +4288,14 @@ function finalizeEndPlayerTurn(run: RunState, retainedUids: string[]): RunState 
     } else {
       enemy.block = 0;
     }
-    // 冠军青绿·水箭龟【激流装甲】/ 超梦【超能护幕/精神支配】：每回合开始自带基础格挡
+    // 冠军青绿·水箭龟【激流装甲】/ 帝牙卢卡【钢龙时壁】/ 超梦【超能护幕/精神支配】：每回合开始自带基础格挡
     if (enemy.passive?.id === 'torrent_armor') {
-      enemy.block += 10;
+      const blkAmt = enemy.defId === 'guardian_dialga' ? 5 : 10;
+      enemy.block += blkAmt;
       popups.push({
         id: nextEventId(),
         targetId: enemy.uid,
-        text: '🛡️ 激流装甲 +10',
+        text: `${enemy.passive.icon} ${enemy.passive.name} +${blkAmt}`,
         color: '#38bdf8',
       });
     } else if (
