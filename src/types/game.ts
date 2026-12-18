@@ -147,6 +147,7 @@ export interface CardValues {
   scryDiscardDmg?: number;
   bonusPsyPowerIfTargetSuppressed?: number;
   doublePsyPowerScaling?: boolean;
+  psyPowerScalingMult?: number;
   ignoreEnemyBlock?: boolean;
   refundEnergyOnKill?: number;
   keepPsyPower?: boolean;

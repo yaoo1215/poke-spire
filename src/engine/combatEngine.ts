@@ -922,11 +922,11 @@ export function computeCardDamage(
     dmg += vals.damagePerHandCard * otherHandCount;
   }
 
-  // 念力：每层 +3 伤害（超能过载提升至 +5/+6），精神强念翻倍！
+  // 念力：每层 +3 伤害（超能过载提升至 +5/+6），精神强念享受 1.5 倍加成！
   if ((combat.playerStatuses.psyPower ?? 0) > 0) {
     const perStack = 3 + (combat.playerStatuses.psyPowerPerStackBonus ?? 0);
-    const psyMult = vals.doublePsyPowerScaling ? 2 : 1;
-    dmg += combat.playerStatuses.psyPower * perStack * psyMult;
+    const psyMult = vals.psyPowerScalingMult ?? (vals.doublePsyPowerScaling ? 2 : 1);
+    dmg += Math.round(combat.playerStatuses.psyPower * perStack * psyMult);
   }
 
   if (def.element === 'water' || def.element === 'ice') {

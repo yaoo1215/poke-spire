@@ -1677,9 +1677,9 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     archetypeTag: '念力',
     cost: 2,
     target: 'enemy',
-    base: { damage: 14, doublePsyPowerScaling: true },
-    upgraded: { damage: 18, doublePsyPowerScaling: true },
-    description: (u) => `造成 ${u ? 18 : 14} 点伤害。本牌享受的「念力」伤害加成翻倍！`,
+    base: { damage: 14, psyPowerScalingMult: 1.5 },
+    upgraded: { damage: 18, psyPowerScalingMult: 1.5 },
+    description: (u) => `造成 ${u ? 18 : 14} 点伤害。本牌享受的「念力」伤害加成为 1.5 倍！`,
   },
   aura_sphere_card: {
     id: 'aura_sphere_card',
