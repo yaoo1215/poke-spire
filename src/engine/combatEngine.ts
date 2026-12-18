@@ -146,13 +146,16 @@ function countEnemyDebuffTypes(enemy: EnemyInstance): number {
 function applyBlessingToCard(
   card: CardInstance,
   stacks: number,
-  stage: ReturnType<typeof getPokemonStage>
+  stage: ReturnType<typeof getPokemonStage>,
+  allowDiscount = false
 ): CardInstance {
   if (stacks <= 0) return card;
   return {
     ...card,
     blessingStacks: (card.blessingStacks ?? 0) + stacks,
-    blessedDiscountApplied: Boolean(card.blessedDiscountApplied || stage.blessedCostDiscount),
+    blessedDiscountApplied: Boolean(
+      card.blessedDiscountApplied || (allowDiscount && stage.blessedCostDiscount)
+    ),
   };
 }
 
@@ -846,10 +849,14 @@ export function computeCardDamage(
     dmg += combat.playerStatuses.strength + stage.allAttackFlatBonus;
   }
 
-  // 天恩「✨ 恩赐」攻击牌加成（每层 +4；魔法闪耀双倍 +8）
+  // 天恩「✨ 恩赐」攻击牌加成（波克比 +3，进化后 +4；魔法闪耀双倍；神速额外 +3）
   const blessingStacks = card.blessingStacks ?? 0;
   if (blessingStacks > 0) {
-    dmg += blessingStacks * (vals.doubleBlessingDamage ? 8 : 4);
+    const perStackDmg = stage.blessingDmgPerStack ?? 3;
+    dmg += blessingStacks * (vals.doubleBlessingDamage ? perStackDmg * 2 : perStackDmg);
+    if (vals.drawAndEnergyIfBlessed) {
+      dmg += 3;
+    }
   }
 
   if (vals.bonusPerExhaust) {
@@ -2081,7 +2088,7 @@ export function playCardInCombat(
   // 2. Direct Heal (Roost / Synthesis / Dream Eater / Draining Kiss / Wish)
   if (vals.heal) {
     const baseHeal = vals.sleepBonusDouble && targetSleepingBeforePlay ? vals.heal * 2 : vals.heal;
-    const blessingHealBonus = cardBlessingStacks * 2;
+    const blessingHealBonus = cardBlessingStacks * (stage.blessingHealPerStack ?? 1);
     const bonusHeal =
       (def.element === 'grass' || def.element === 'poison') &&
       run.items.includes('miracle_seed')
@@ -2105,7 +2112,7 @@ export function playCardInCombat(
 
   // 3. Block gain & Double Block (Iron Defense)
   if (vals.block) {
-    let gain = vals.block + cardBlessingStacks * 4;
+    let gain = vals.block + cardBlessingStacks * (stage.blessingBlockPerStack ?? 3);
     if (vals.bonusBlockIfTargetBurned && enemies.some((e) => e.hp > 0 && e.statuses.burn > 0)) {
       gain += vals.bonusBlockIfTargetBurned;
     }
@@ -2606,23 +2613,23 @@ export function playCardInCombat(
     });
   }
   if (vals.drawAndEnergyIfBlessed && cardBlessingStacks > 0) {
-    energy += 1;
     extraDrawFromBlessing += 1;
     popups.push({
       id: nextEventId(),
       targetId: 'player',
-      text: '⚡ 恩赐神速 +1费+1牌!',
+      text: '⚡ 恩赐神速 +1牌!',
       color: '#facc15',
     });
   }
   if (cardBlessingStacks > 0 && (playerStatuses.luckyChant ?? 0) > 0 && !playedBlessedCardThisTurn) {
     playedBlessedCardThisTurn = true;
-    energy += playerStatuses.luckyChant;
+    const bonusBlk = playerStatuses.luckyChant * 4;
+    playerBlock += bonusBlk;
     extraDrawFromBlessing += playerStatuses.luckyChant;
     popups.push({
       id: nextEventId(),
       targetId: 'player',
-      text: `🍀 幸运咒语 +${playerStatuses.luckyChant}费+${playerStatuses.luckyChant}牌`,
+      text: `🍀 幸运咒语 +${playerStatuses.luckyChant}牌 +${bonusBlk}盾`,
       color: '#f472b6',
     });
   }
@@ -3664,7 +3671,7 @@ export function playCardInCombat(
         resultRun = playCardInCombat(resultRun, vCard.uid, resolvedTargetUid, {
           card: vCard,
           sourceLabel: `${def.name}${card.upgraded ? '+' : ''}`,
-          metronomeBonusDmg: resultRun.items.includes('lucky_egg') ? 4 : 0,
+          metronomeBonusDmg: resultRun.items.includes('lucky_egg') ? 3 : 0,
         });
       }
     }
@@ -3915,7 +3922,7 @@ function finalizeEndPlayerTurn(run: RunState, retainedUids: string[]): RunState 
     if (retainSet.has(hCard.uid) && getCardDef(hCard.defId).cardType !== 'status') {
       const blessedCard =
         (stage.retainBlessingStacks ?? 0) > 0
-          ? applyBlessingToCard(hCard, stage.retainBlessingStacks!, stage)
+          ? applyBlessingToCard(hCard, stage.retainBlessingStacks!, stage, true)
           : hCard;
       retainedCards.push(blessedCard);
     } else {
@@ -3923,7 +3930,7 @@ function finalizeEndPlayerTurn(run: RunState, retainedUids: string[]): RunState 
     }
   }
 
-  // Resolve Retain bonuses: Blessing, Lucky Egg heal, Wish end-turn heal, Sacred Veil block + weak!
+  // Resolve Retain bonuses: Blessing, Lucky Egg heal (once/turn), Wish end-turn heal, Sacred Veil block + weak!
   if (retainedCards.length > 0) {
     const names = retainedCards.map((c) => getCardDef(c.defId).name).join('、');
     const grantsBless = (stage.retainBlessingStacks ?? 0) > 0;
@@ -3942,6 +3949,23 @@ function finalizeEndPlayerTurn(run: RunState, retainedUids: string[]): RunState 
         : `🥢 保留了手牌「${names}」至下回合。`,
       tone: 'block',
     });
+
+    if (grantsBless && run.items.includes('lucky_egg')) {
+      const hRes = applyPlayerHeal(
+        1,
+        nextHp,
+        run.maxHp,
+        playerBlock,
+        enemies,
+        stage,
+        popups,
+        log,
+        hitEnemyUids
+      );
+      nextHp = hRes.hp;
+      playerBlock = hRes.playerBlock;
+      enemies = hRes.enemies;
+    }
 
     for (const rCard of retainedCards) {
       const rVals = getCardValues(rCard);
@@ -3965,22 +3989,6 @@ function finalizeEndPlayerTurn(run: RunState, retainedUids: string[]): RunState 
           text: `🌠 保留中的「许愿」发光，自动回复了 ${rVals.retainEndTurnHeal} 点生命！`,
           tone: 'heal',
         });
-      }
-      if (grantsBless && run.items.includes('lucky_egg')) {
-        const hRes = applyPlayerHeal(
-          2,
-          nextHp,
-          run.maxHp,
-          playerBlock,
-          enemies,
-          stage,
-          popups,
-          log,
-          hitEnemyUids
-        );
-        nextHp = hRes.hp;
-        playerBlock = hRes.playerBlock;
-        enemies = hRes.enemies;
       }
       if ((playerStatuses.sacredVeilBlock ?? 0) > 0) {
         playerBlock += playerStatuses.sacredVeilBlock;

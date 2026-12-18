@@ -2079,10 +2079,10 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     icon: '💋',
     cost: 1,
     target: 'enemy',
-    base: { damage: 6, heal: 3 },
-    upgraded: { damage: 9, heal: 5 },
+    base: { damage: 6, heal: 2 },
+    upgraded: { damage: 9, heal: 3 },
     description: (u) =>
-      `造成 ${u ? 9 : 6} 点妖精伤害并回复 ${u ? 5 : 3} 点生命（可同时享受「✨ 恩赐」的加伤与加回血）。`,
+      `造成 ${u ? 9 : 6} 点妖精伤害并回复 ${u ? 3 : 2} 点生命（可同时享受「✨ 恩赐」的加伤与加回血）。`,
   },
   charm_card: {
     id: 'charm_card',
@@ -2110,10 +2110,11 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     icon: '🌠',
     cost: 1,
     target: 'self',
-    base: { heal: 6, block: 6, retainEndTurnHeal: 3 },
-    upgraded: { heal: 9, block: 9, retainEndTurnHeal: 4 },
+    exhaust: true,
+    base: { heal: 4, block: 5, retainEndTurnHeal: 2 },
+    upgraded: { heal: 6, block: 7, retainEndTurnHeal: 3 },
     description: (u) =>
-      `回复 ${u ? 9 : 6} HP 并获得 ${u ? 9 : 6} 格挡；被保留在手牌中时，每回合结束自动回复 ${u ? 4 : 3} 点生命！`,
+      `回复 ${u ? 6 : 4} HP 并获得 ${u ? 7 : 5} 格挡；被保留在手牌中时，每回合结束自动回复 ${u ? 3 : 2} 点生命。消耗。`,
   },
   dazzling_gleam: {
     id: 'dazzling_gleam',
@@ -2129,7 +2130,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     base: { damage: 13, doubleBlessingDamage: true },
     upgraded: { damage: 18, doubleBlessingDamage: true },
     description: (u) =>
-      `对所有敌人造成 ${u ? 18 : 13} 点妖精伤害；双倍享受「✨ 恩赐」伤害加成（每层 +8）！`,
+      `对所有敌人造成 ${u ? 18 : 13} 点妖精伤害；双倍享受「✨ 恩赐」伤害加成！`,
   },
   moonblast: {
     id: 'moonblast',
@@ -2279,7 +2280,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     base: { damage: 5, drawAndEnergyIfBlessed: true },
     upgraded: { damage: 8, drawAndEnergyIfBlessed: true },
     description: (u) =>
-      `0费：造成 ${u ? 8 : 5} 点伤害；若带有「✨ 恩赐」打出，抽 1 张牌并回复 1 点能量！`,
+      `0费：造成 ${u ? 8 : 5} 点伤害；若带有「✨ 恩赐」打出，抽 1 张牌并额外造成 +3 伤害！`,
   },
   encore_card: {
     id: 'encore_card',
@@ -2311,10 +2312,10 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     cost: 1,
     target: 'self',
     exhaust: true,
-    base: { block: 4, blessAllOtherHand: 1 },
-    upgraded: { block: 7, blessAllOtherHand: 1 },
+    base: { block: 3, blessAllOtherHand: 1 },
+    upgraded: { block: 5, blessAllOtherHand: 1 },
     description: (u) =>
-      `获得 ${u ? 7 : 4} 点格挡，并立刻使手中所有其他非污染牌获得 1 层「✨ 恩赐」！消耗。`,
+      `获得 ${u ? 5 : 3} 点格挡，并立刻使手中所有其他非污染牌获得 1 层「✨ 恩赐」（不触发减费）！消耗。`,
   },
   lucky_chant_power: {
     id: 'lucky_chant_power',
@@ -2325,14 +2326,14 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     rarity: 'rare',
     archetypeTag: '挥指',
     icon: '🍀',
-    cost: 1,
-    upgradedCost: 0,
+    cost: 2,
+    upgradedCost: 1,
     target: 'self',
     exhaust: true,
     base: { firstBlessedDrawEnergy: true },
     upgraded: { firstBlessedDrawEnergy: true },
     description: () =>
-      `【能力】每回合首次打出带有「✨ 恩赐」的牌时，抽 1 张牌并回复 1 点能量！消耗。`,
+      `【能力】每回合首次打出带有「✨ 恩赐」的牌时，抽 1 张牌并获得 4 点格挡！消耗。`,
   },
   destiny_metronome: {
     id: 'destiny_metronome',

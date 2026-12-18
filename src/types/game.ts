@@ -325,6 +325,9 @@ export interface PokemonStage {
   // Fairy / Togepi-Togekiss line ability (Serene Grace)
   retainLimit?: number;
   retainBlessingStacks?: number;
+  blessingDmgPerStack?: number;
+  blessingBlockPerStack?: number;
+  blessingHealPerStack?: number;
   blessedCostDiscount?: boolean;
   startRandomBlessedCards?: number;
 }

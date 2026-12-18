@@ -229,7 +229,7 @@ export const HELD_ITEMS: Record<string, HeldItemDefinition> = {
     name: '幸运蛋',
     price: 125,
     icon: '🍀',
-    description: '每次通过「天恩」保留手牌时额外回复 2 点生命；「挥指 / 命运挥指」摇出的攻击牌额外 +4 伤害。',
+    description: '每回合通过「天恩」保留手牌时回复 1 点生命（每回合限 1 次）；「挥指 / 命运挥指」摇出的攻击牌额外 +3 伤害。',
     onlyForLine: 'togepi',
   },
 };
