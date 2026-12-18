@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ArrowRight,
+  Bell,
   ChevronLeft,
   ChevronRight,
   Coins,
@@ -17,6 +18,11 @@ import {
   Trophy,
 } from 'lucide-react';
 import { getAscensionInfo, MAX_ASCENSION } from '../data/ascension';
+import {
+  CHANGELOG_ENTRIES,
+  CHANGELOG_SEEN_KEY,
+  LATEST_CHANGELOG_VERSION,
+} from '../data/changelog';
 import { BEAST_BLESSING_INFO, CREATION_BLESSINGS, getEventDef } from '../data/events';
 import { getHeldItem } from '../data/items';
 import { getPokemonLine, getPokemonStage, STARTER_ORDER } from '../data/pokemon';
@@ -64,6 +70,30 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const [backupOpen, setBackupOpen] = useState(false);
   const [importInput, setImportInput] = useState('');
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const [hasUnreadChangelog, setHasUnreadChangelog] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(CHANGELOG_SEEN_KEY) !== LATEST_CHANGELOG_VERSION;
+    } catch {
+      return false;
+    }
+  });
+  const [changelogOpen, setChangelogOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(CHANGELOG_SEEN_KEY) !== LATEST_CHANGELOG_VERSION;
+    } catch {
+      return false;
+    }
+  });
+
+  const handleCloseChangelog = () => {
+    setChangelogOpen(false);
+    setHasUnreadChangelog(false);
+    try {
+      localStorage.setItem(CHANGELOG_SEEN_KEY, LATEST_CHANGELOG_VERSION);
+    } catch {
+      // Ignore storage errors
+    }
+  };
   const STARTERS_PER_PAGE = 6;
   const totalStarterPages = Math.max(1, Math.ceil(STARTER_ORDER.length / STARTERS_PER_PAGE));
   const selectedStarterIdx = STARTER_ORDER.indexOf(
@@ -380,17 +410,83 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           </button>
         </div>
 
-        <button
-          type="button"
-          className="subtle-link-btn"
-          onClick={() => {
-            setBackupMsg(null);
-            setBackupOpen(true);
-          }}
-        >
-          <Save size={13} /> 永久进度备份 / 恢复（版本更新不丢解锁）
-        </button>
+        <div className="title-footer-links">
+          <button
+            type="button"
+            className="subtle-link-btn"
+            onClick={() => setChangelogOpen(true)}
+          >
+            <Bell size={13} /> 更新公告（{LATEST_CHANGELOG_VERSION}）
+            {hasUnreadChangelog && <span className="new-dot-pill">NEW</span>}
+          </button>
+          <button
+            type="button"
+            className="subtle-link-btn"
+            onClick={() => {
+              setBackupMsg(null);
+              setBackupOpen(true);
+            }}
+          >
+            <Save size={13} /> 永久进度备份 / 恢复（版本更新不丢解锁）
+          </button>
+        </div>
       </div>
+
+      {changelogOpen && (
+        <div className="modal-backdrop" onClick={handleCloseChangelog}>
+          <div
+            className="modal-panel changelog-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: 12,
+              }}
+            >
+              <h3 style={{ margin: 0 }}>📢 宝可梦尖塔 · 更新公告</h3>
+              <button
+                type="button"
+                className="btn btn-compact"
+                onClick={handleCloseChangelog}
+              >
+                关闭
+              </button>
+            </div>
+
+            <div className="changelog-list">
+              {CHANGELOG_ENTRIES.map((entry) => (
+                <section key={entry.version} className="changelog-card">
+                  <div className="changelog-card-head">
+                    <span className="changelog-ver">{entry.version}</span>
+                    <strong>{entry.title}</strong>
+                    {entry.tag && <span className="changelog-tag">{entry.tag}</span>}
+                    <span className="changelog-date">{entry.date}</span>
+                  </div>
+                  <ul className="changelog-items">
+                    {entry.items.map((line, i) => (
+                      <li key={i}>{line}</li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 14 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ padding: '10px 30px' }}
+                onClick={handleCloseChangelog}
+              >
+                知道了，进入游戏！
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {backupOpen && (
         <div className="modal-backdrop" onClick={() => setBackupOpen(false)}>

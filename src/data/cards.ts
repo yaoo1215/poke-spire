@@ -663,7 +663,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     base: { poison: 3, block: 4 },
     upgraded: { poison: 4, block: 6 },
     description: (u) =>
-      `获得 ${u ? 6 : 4} 格挡，施加 ${u ? 4 : 3} 层「剧毒」（无视格挡且每回合+1，持续 3 回合，续毒刷新）。`,
+      `获得 ${u ? 6 : 4} 格挡，施加 ${u ? 4 : 3} 层「剧毒」（无视格挡且每回合+1，4 回合后强制排毒，续毒只叠层不续回合）。`,
   },
   toxic_fang: {
     id: 'toxic_fang',
@@ -677,7 +677,8 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     target: 'enemy',
     base: { damage: 6, poison: 2 },
     upgraded: { damage: 9, poison: 3 },
-    description: (u) => `造成 ${u ? 9 : 6} 点伤害，施加 ${u ? 3 : 2} 层「剧毒」并刷新毒效至 3 回合。`,
+    description: (u) =>
+      `造成 ${u ? 9 : 6} 点伤害，施加 ${u ? 3 : 2} 层「剧毒」（首次挂毒开启 4 回合毒性窗口，到期强制排毒）。`,
   },
   sludge_bomb: {
     id: 'sludge_bomb',
@@ -691,7 +692,8 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     target: 'all_enemies',
     base: { damage: 5, poison: 2 },
     upgraded: { damage: 8, poison: 3 },
-    description: (u) => `对所有敌人造成 ${u ? 8 : 5} 伤害并施加 ${u ? 3 : 2} 层「剧毒」（持续 3 回合）。`,
+    description: (u) =>
+      `对所有敌人造成 ${u ? 8 : 5} 伤害并施加 ${u ? 3 : 2} 层「剧毒」（4 回合强制排毒，续毒不续回合）。`,
   },
   venoshock: {
     id: 'venoshock',
@@ -706,7 +708,7 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     base: { damage: 7, doubleDmgIfPoisoned: true, bonusPoisonIfPoisoned: 2 },
     upgraded: { damage: 10, doubleDmgIfPoisoned: true, bonusPoisonIfPoisoned: 3 },
     description: (u) =>
-      `造成 ${u ? 10 : 7} 伤害；若目标身中「剧毒」，伤害翻倍并追加 ${u ? 3 : 2} 层剧毒（刷新 3 回合）！`,
+      `造成 ${u ? 10 : 7} 伤害；若目标身中「剧毒」，伤害翻倍并追加 ${u ? 3 : 2} 层剧毒（不刷新排毒回合）！`,
   },
   acid_armor: {
     id: 'acid_armor',
@@ -730,14 +732,14 @@ export const CARD_DEFINITIONS: Record<string, CardDefinition> = {
     cardType: 'power',
     rarity: 'rare',
     archetypeTag: '剧毒',
-    cost: 1,
-    upgradedCost: 0,
+    cost: 2,
+    upgradedCost: 1,
     target: 'self',
     exhaust: true,
     base: { venomMistPerTurn: 1, block: 5 },
     upgraded: { venomMistPerTurn: 1, block: 8 },
     description: (u) =>
-      `【能力】获得 ${u ? 8 : 5} 格挡；此后每打出 1 张技能牌，对所有敌人施加 1 层「剧毒」并刷新回合。`,
+      `【能力】获得 ${u ? 8 : 5} 格挡；此后每打出 3 张牌，对所有敌人施加 1 层「剧毒」。消耗。`,
   },
 
   // --- 寄生续航流（削弱过度回血与种子数量，种子改为限时持续） ---

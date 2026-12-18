@@ -175,7 +175,7 @@ export const HELD_ITEMS: Record<string, HeldItemDefinition> = {
     name: '黑色污泥',
     price: 120,
     icon: '☠️',
-    description: '每次施加「剧毒」时，额外多施加 1 层剧毒。',
+    description: '每回合首次施加「剧毒」时，额外多施加 1 层剧毒。',
     onlyForType: 'poison',
   },
 

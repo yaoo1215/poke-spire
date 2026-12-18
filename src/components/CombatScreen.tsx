@@ -538,8 +538,11 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
               </span>
             )}
             {combat.playerStatuses.venomMist > 0 && (
-              <span className="status-chip poison">
-                ☠️ 毒雾 +{combat.playerStatuses.venomMist}
+              <span
+                className="status-chip poison"
+                title="每打出 3 张牌，对所有敌人施加剧毒（吃黑色污泥每回合首次加成）"
+              >
+                ☠️ 毒雾 +{combat.playerStatuses.venomMist} ({combat.venomMistCounter ?? 0}/3)
               </span>
             )}
             {combat.playerStatuses.ingrain > 0 && (
@@ -654,7 +657,7 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                   {enemy.statuses.poison > 0 && (
                     <span
                       className="status-chip poison"
-                      title="无视格挡扣血且每回合+1，倒计时归零后消散（续毒刷新至3回合）"
+                      title="无视格挡扣血且每回合+1，4 回合后强制排毒清零（续毒只叠层、不刷新回合）"
                     >
                       ☠️ 剧毒 {enemy.statuses.poison} ({enemy.statuses.poisonTurns}回合)
                     </span>

@@ -240,8 +240,8 @@ export interface StatusEffects {
   freezeImmune: number; // Enemy: turns of frost immunity after thawing (prevents perma-freeze)
   // Grass / Poison / Sleep
   poison: number; // Enemy: true damage ignoring block, +1 stack per turn while active
-  poisonTurns: number; // Enemy: expires after 3 turns unless refreshed by reapplying poison
-  venomMist: number; // Player power: apply X poison to all enemies per skill played
+  poisonTurns: number; // Enemy: 4-turn forced detox window (reapplying poison stacks without refreshing turns)
+  venomMist: number; // Player power: apply X poison to all enemies every 3 cards played
   leechSeed: number; // Enemy: drains X HP to player each enemy turn
   leechSeedTurns: number; // Enemy: remaining turns of leech seed
   ingrain: number; // Player power: heal X + block X end of turn
@@ -530,6 +530,8 @@ export interface CombatState {
   playedFireThisTurn: boolean;
   playedSkillThisTurn: boolean;
   appliedFrostThisTurn?: boolean;
+  appliedPoisonThisTurn?: boolean;
+  venomMistCounter?: number;
   exhaustedThisTurn?: boolean;
   psyPowerGainedThisTurn?: boolean;
   psychoCutDrawnThisTurn?: boolean;

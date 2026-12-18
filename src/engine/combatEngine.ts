@@ -1643,6 +1643,8 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     playedFireThisTurn: false,
     playedSkillThisTurn: false,
     appliedFrostThisTurn: false,
+    appliedPoisonThisTurn: false,
+    venomMistCounter: 0,
     exhaustedThisTurn: false,
     psyPowerGainedThisTurn,
     psychoCutDrawnThisTurn: false,
@@ -2167,6 +2169,9 @@ export function playCardInCombat(
 
   const wasFireAlreadyPlayed = combat.playedFireThisTurn;
   const wasSkillAlreadyPlayed = combat.playedSkillThisTurn;
+  const hadVenomMistBefore = combat.playerStatuses.venomMist > 0;
+  let appliedPoisonThisTurn = Boolean(combat.appliedPoisonThisTurn);
+  let venomMistCounter = combat.venomMistCounter ?? 0;
   let exhaustedThisTurn = Boolean(combat.exhaustedThisTurn);
   let psyPowerGainedThisTurn = Boolean(combat.psyPowerGainedThisTurn);
   let psychoCutDrawnThisTurn = Boolean(combat.psychoCutDrawnThisTurn);
@@ -2888,8 +2893,35 @@ export function playCardInCombat(
   const burnBonus = run.items.includes('wide_lens') ? 2 : 0;
   const frostBonus =
     run.items.includes('never_melt_ice') && !combat.appliedFrostThisTurn ? 1 : 0;
-  const poisonBonus = run.items.includes('black_sludge') ? 1 : 0;
   const nextAppliedFrostThisTurn = Boolean(combat.appliedFrostThisTurn || vals.frost);
+
+  // 剧毒公共施加函数（方案 A：首次挂毒开启 4 回合强制排毒窗口，续毒只叠层不刷新回合；黑泥每回合限 1 次）
+  const applyPoisonStacks = (
+    enemy: EnemyInstance,
+    baseAmount: number,
+    sludgeBonus: number,
+    tagLabel?: string
+  ) => {
+    const total = baseAmount + sludgeBonus;
+    const isFresh = enemy.statuses.poison <= 0;
+    enemy.statuses.poison += total;
+    if (isFresh) {
+      enemy.statuses.poisonTurns = 4;
+    }
+    popups.push({
+      id: nextEventId(),
+      targetId: enemy.uid,
+      text: tagLabel
+        ? `☠️ +${total} ${tagLabel}`
+        : isFresh
+          ? `☠️ +${total} 剧毒(4回合)`
+          : `☠️ +${total} 剧毒(剩${enemy.statuses.poisonTurns}回合)`,
+      color: '#c084fc',
+    });
+  };
+  let cardSludgeConsumed = false;
+  const cardPoisonBonus =
+    run.items.includes('black_sludge') && !appliedPoisonThisTurn ? 1 : 0;
 
   // 幻象光线：攻击前检查目标是否带有威压
   let psyBeamTriggered = false;
@@ -3192,26 +3224,14 @@ export function playCardInCombat(
         );
       }
       if (vals.poison) {
-        const applied = vals.poison + poisonBonus;
-        enemies[idx].statuses.poison += applied;
-        enemies[idx].statuses.poisonTurns = 3;
-        popups.push({
-          id: nextEventId(),
-          targetId: enemies[idx].uid,
-          text: `☠️ +${applied} 剧毒(3回合)`,
-          color: '#c084fc',
-        });
+        const bonus = !cardSludgeConsumed ? cardPoisonBonus : 0;
+        applyPoisonStacks(enemies[idx], vals.poison, bonus);
+        appliedPoisonThisTurn = true;
       }
       if (vals.bonusPoisonIfPoisoned && enemies[idx].statuses.poison > 0) {
-        const extra = vals.bonusPoisonIfPoisoned + poisonBonus;
-        enemies[idx].statuses.poison += extra;
-        enemies[idx].statuses.poisonTurns = 3;
-        popups.push({
-          id: nextEventId(),
-          targetId: enemies[idx].uid,
-          text: `☠️ +${extra} 剧毒(刷新)`,
-          color: '#c084fc',
-        });
+        const bonus = !cardSludgeConsumed && !vals.poison ? cardPoisonBonus : 0;
+        applyPoisonStacks(enemies[idx], vals.bonusPoisonIfPoisoned, bonus);
+        appliedPoisonThisTurn = true;
       }
       if (vals.leechSeed) {
         const duration = vals.leechSeedTurns ?? 3;
@@ -3493,18 +3513,30 @@ export function playCardInCombat(
     enemies = hRes.enemies;
   }
 
-  // Venom Mist power: every Skill played applies poison to all alive enemies & refreshes 3-turn timer!
-  if (def.cardType === 'skill' && playerStatuses.venomMist > 0) {
-    const mistStacks = playerStatuses.venomMist + poisonBonus;
-    for (let i = 0; i < enemies.length; i++) {
-      if (enemies[i].hp > 0) {
-        enemies[i].statuses.poison += mistStacks;
-        enemies[i].statuses.poisonTurns = 3;
-        popups.push({
+  if (appliedPoisonThisTurn) {
+    cardSludgeConsumed = true;
+  }
+
+  // 毒雾弥漫（重做）：每打出 3 张牌（不限类型），对所有存活敌人施加剧毒（吃黑泥，黑泥每回合限 1 次；不刷新排毒回合）
+  if (!virtualCast && hadVenomMistBefore && playerStatuses.venomMist > 0) {
+    venomMistCounter += 1;
+    if (venomMistCounter >= 3) {
+      venomMistCounter = 0;
+      const mistSludgeBonus =
+        run.items.includes('black_sludge') && !appliedPoisonThisTurn ? 1 : 0;
+      let hitAnyMist = false;
+      for (let i = 0; i < enemies.length; i++) {
+        if (enemies[i].hp > 0) {
+          hitAnyMist = true;
+          applyPoisonStacks(enemies[i], playerStatuses.venomMist, mistSludgeBonus, '毒雾');
+        }
+      }
+      if (hitAnyMist) {
+        appliedPoisonThisTurn = true;
+        log.push({
           id: nextEventId(),
-          targetId: enemies[i].uid,
-          text: `☠️ +${mistStacks} 毒雾`,
-          color: '#c084fc',
+          text: `☠️「毒雾弥漫」触发（每 3 牌）：对全场敌人施加了 ${playerStatuses.venomMist + mistSludgeBonus} 层「剧毒」！`,
+          tone: 'burn',
         });
       }
     }
@@ -3745,6 +3777,8 @@ export function playCardInCombat(
       playedFireThisTurn: wasFireAlreadyPlayed || def.element === 'fire',
       playedSkillThisTurn: wasSkillAlreadyPlayed || def.cardType === 'skill',
       appliedFrostThisTurn: nextAppliedFrostThisTurn,
+      appliedPoisonThisTurn,
+      venomMistCounter,
       exhaustedThisTurn,
       psyPowerGainedThisTurn,
       psychoCutDrawnThisTurn,
@@ -5477,6 +5511,7 @@ function finalizeEndPlayerTurn(run: RunState, retainedUids: string[]): RunState 
       playedFireThisTurn: false,
       playedSkillThisTurn: false,
       appliedFrostThisTurn: false,
+      appliedPoisonThisTurn: false,
       exhaustedThisTurn: false,
       psyPowerGainedThisTurn: nextPsyPowerGainedThisTurn,
       psychoCutDrawnThisTurn: false,
