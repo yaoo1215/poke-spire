@@ -68,6 +68,19 @@ export function migrateMeta(raw: unknown): MetaProgress {
       : {};
   const clampAff = (v: unknown) =>
     typeof v === 'number' ? Math.max(0, Math.min(3, Math.floor(v))) : 0;
+  const beastAffinity: Record<BeastId, number> = {
+    raikou: clampAff(rawAff.raikou),
+    entei: clampAff(rawAff.entei),
+    suicune: clampAff(rawAff.suicune),
+  };
+  if (
+    beastAffinity.raikou >= 3 &&
+    beastAffinity.entei >= 3 &&
+    beastAffinity.suicune >= 3 &&
+    !mergedUnlocked.includes('hooh')
+  ) {
+    mergedUnlocked.push('hooh');
+  }
 
   return {
     schemaVersion: CURRENT_META_SCHEMA,
@@ -84,11 +97,7 @@ export function migrateMeta(raw: unknown): MetaProgress {
         ? Math.floor(obj.arceusTrialLevel)
         : 1,
     arceusBestByPokemon,
-    beastAffinity: {
-      raikou: clampAff(rawAff.raikou),
-      entei: clampAff(rawAff.entei),
-      suicune: clampAff(rawAff.suicune),
-    },
+    beastAffinity,
     totalRuns: typeof obj.totalRuns === 'number' && obj.totalRuns >= 0 ? obj.totalRuns : 0,
     totalWins: typeof obj.totalWins === 'number' && obj.totalWins >= 0 ? obj.totalWins : 0,
   };
@@ -166,6 +175,22 @@ export function importMetaBackupCode(
     }
     const curAff = current.beastAffinity ?? DEFAULT_BEAST_AFFINITY;
     const impAff = imported.beastAffinity ?? DEFAULT_BEAST_AFFINITY;
+    const mergedAffinity: Record<BeastId, number> = {
+      raikou: Math.max(curAff.raikou ?? 0, impAff.raikou ?? 0),
+      entei: Math.max(curAff.entei ?? 0, impAff.entei ?? 0),
+      suicune: Math.max(curAff.suicune ?? 0, impAff.suicune ?? 0),
+    };
+    const mergedUnlockedPokemon = Array.from(
+      new Set([...current.unlockedPokemon, ...imported.unlockedPokemon])
+    );
+    if (
+      mergedAffinity.raikou >= 3 &&
+      mergedAffinity.entei >= 3 &&
+      mergedAffinity.suicune >= 3 &&
+      !mergedUnlockedPokemon.includes('hooh')
+    ) {
+      mergedUnlockedPokemon.push('hooh');
+    }
 
     const merged: MetaProgress = {
       schemaVersion: CURRENT_META_SCHEMA,
@@ -176,18 +201,12 @@ export function importMetaBackupCode(
       clearedAscensions: Array.from(
         new Set([...current.clearedAscensions, ...imported.clearedAscensions])
       ).sort((a, b) => a - b),
-      unlockedPokemon: Array.from(
-        new Set([...current.unlockedPokemon, ...imported.unlockedPokemon])
-      ),
+      unlockedPokemon: mergedUnlockedPokemon,
       redDefeated: current.redDefeated || imported.redDefeated,
       mewtwoDefeated: Boolean(current.mewtwoDefeated || imported.mewtwoDefeated),
       arceusTrialLevel: Math.max(current.arceusTrialLevel ?? 1, imported.arceusTrialLevel ?? 1),
       arceusBestByPokemon: mergedBest,
-      beastAffinity: {
-        raikou: Math.max(curAff.raikou ?? 0, impAff.raikou ?? 0),
-        entei: Math.max(curAff.entei ?? 0, impAff.entei ?? 0),
-        suicune: Math.max(curAff.suicune ?? 0, impAff.suicune ?? 0),
-      },
+      beastAffinity: mergedAffinity,
       totalRuns: Math.max(current.totalRuns, imported.totalRuns),
       totalWins: Math.max(current.totalWins, imported.totalWins),
     };

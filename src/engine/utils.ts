@@ -74,5 +74,7 @@ export function createEmptyStatuses(): StatusEffects {
     flinch: 0,
     flinchStun: 0,
     flinchStunnedOnce: false,
+    rainbowWingsDmg: 0,
+    rainbowWingsBurn: 0,
   };
 }

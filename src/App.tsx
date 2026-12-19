@@ -514,9 +514,17 @@ export const App: React.FC = () => {
           if (beforeVal < 3 && afterVal >= 3) {
             justUnlocked = true;
           }
+          const nextAff = { ...curAff, [gainedBeast]: afterVal };
+          const allBeastsMaxed =
+            nextAff.raikou >= 3 && nextAff.entei >= 3 && nextAff.suicune >= 3;
+          const nextUnlocked =
+            allBeastsMaxed && !mPrev.unlockedPokemon.includes('hooh')
+              ? [...mPrev.unlockedPokemon, 'hooh']
+              : mPrev.unlockedPokemon;
           const updatedMeta: MetaProgress = {
             ...mPrev,
-            beastAffinity: { ...curAff, [gainedBeast]: afterVal },
+            unlockedPokemon: nextUnlocked,
+            beastAffinity: nextAff,
           };
           saveMeta(updatedMeta);
           return updatedMeta;

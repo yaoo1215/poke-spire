@@ -340,13 +340,15 @@ export function generateCombatReward(run: RunState, combat: CombatState): Reward
     }
   };
 
-  const singleEvoDone = Boolean(line.singleEvolutionOnly && run.stageIndex >= 1);
+  const singleEvoDone = Boolean(
+    line.noEvolution || (line.singleEvolutionOnly && run.stageIndex >= 1)
+  );
 
   // 打前三位天王 / 三位龙神守护者：战后按难度回复生命 + 进化 + 推进到下一区域
   if (combat.nodeType === 'boss_lorelei' || combat.nodeType === 'boss_dialga') {
     applyBossHealPolicy(false);
     advanceToAct = 2;
-    if (run.stageIndex < 1) {
+    if (!line.noEvolution && run.stageIndex < 1) {
       if (line.branchEvolutionStages && line.branchEvolutionStages.length >= 2) {
         pendingBranchStages = [...line.branchEvolutionStages];
         pendingEvolutionToStage = line.branchEvolutionStages[0];

@@ -232,6 +232,24 @@ export const HELD_ITEMS: Record<string, HeldItemDefinition> = {
     description: '每回合通过「天恩」保留手牌时回复 1 点生命（每回合限 1 次）；「挥指 / 命运挥指」摇出的攻击牌额外 +3 伤害。',
     onlyForLine: 'togepi',
   },
+
+  // ===== 凤王专属道具 =====
+  sacred_ash_item: {
+    id: 'sacred_ash_item',
+    name: '圣灰',
+    price: 130,
+    icon: '🔥',
+    description: '「圣灰涅槃」复活后的生命值提升至 60%（原 35%），并额外对全场敌人施加 3 层灼烧。',
+    onlyForLine: 'hooh',
+  },
+  rainbow_wing_item: {
+    id: 'rainbow_wing_item',
+    name: '虹色之羽',
+    price: 125,
+    icon: '🌈',
+    description: '每回合首次触发「虹光」时，额外抽 1 张牌并获得 4 点格挡。',
+    onlyForLine: 'hooh',
+  },
 };
 
 export function getHeldItem(id: string): HeldItemDefinition {

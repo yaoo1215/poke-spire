@@ -281,6 +281,12 @@ button:disabled {
   box-shadow: 0 0 20px rgba(255, 107, 53, 0.25);
 }
 
+.starter-card.starter-hooh.active {
+  border-color: #f59e0b;
+  background: linear-gradient(155deg, rgba(245, 158, 11, 0.22), rgba(239, 68, 68, 0.14));
+  box-shadow: 0 0 24px rgba(245, 158, 11, 0.36);
+}
+
 .starter-card.starter-water.active {
   border-color: #38bdf8;
   background: rgba(56, 189, 248, 0.14);

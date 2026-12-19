@@ -208,6 +208,13 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             const active = selectedStarter === id;
             const locked = !meta.unlockedPokemon.includes(id);
             const arceusBest = meta.arceusBestByPokemon?.[id] ?? 0;
+            const beastsDone = (['raikou', 'entei', 'suicune'] as BeastId[]).filter(
+              (b) => (meta.beastAffinity?.[b] ?? 0) >= 3
+            ).length;
+            const lockHint =
+              id === 'hooh'
+                ? `集齐三圣兽祝福解锁 (${beastsDone}/3)`
+                : '通关超梦异变解锁';
             return (
               <button
                 key={id}
@@ -219,7 +226,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 <div style={{ position: 'relative' }}>
                   <PokemonSprite dexId={st0.dexId} name={st0.name} size={58} />
                   {locked && (
-                    <span className="starter-lock-badge" title="通关「超梦异变模式」后永久解锁">
+                    <span className="starter-lock-badge" title={lockHint}>
                       <Lock size={12} />
                     </span>
                   )}
@@ -234,7 +241,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 </div>
                 <div className="starter-name">{st0.name}</div>
                 <div className="starter-tag">
-                  {locked ? '通关超梦异变解锁' : line.tagline}
+                  {locked ? lockHint : line.tagline}
                 </div>
               </button>
             );
@@ -398,7 +405,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             onClick={onStart}
           >
             {isStarterLocked
-              ? '通关超梦异变解锁超梦'
+              ? selectedStarter === 'hooh'
+                ? '集齐三圣兽祝福解锁凤王'
+                : '通关超梦异变解锁超梦'
               : isLocked
                 ? '难度未解锁'
                 : selectedArceusMode

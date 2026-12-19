@@ -66,6 +66,19 @@ const TOGEPI_STARTER_DECK = [
   'guard',
 ];
 
+const HOOH_STARTER_DECK = [
+  'ember',
+  'scratch',
+  'scratch',
+  'scratch',
+  'scratch',
+  'guard',
+  'guard',
+  'guard',
+  'guard',
+  'guard',
+];
+
 export const PLAYABLE_POKEMON_LINES: Record<string, PlayablePokemonLine> = {
   charmander: {
     id: 'charmander',
@@ -777,6 +790,42 @@ export const PLAYABLE_POKEMON_LINES: Record<string, PlayablePokemonLine> = {
       },
     ],
   },
+
+  hooh: {
+    id: 'hooh',
+    primaryType: 'fire',
+    types: ['fire', 'flying'],
+    tagline: '圣灰涅槃 · 虹光再生 · 三圣共鸣',
+    accentColor: '#f59e0b',
+    sharedCardPools: ['hooh_shared'],
+    signatureCardPool: 'signature:hooh',
+    starterDeckDefIds: HOOH_STARTER_DECK,
+    noEvolution: true,
+    stages: [
+      {
+        stageIndex: 0,
+        dexId: 250,
+        name: '凤王',
+        title: '火/飞行 · 虹色神鸟（完全体）',
+        hpGain: 118,
+        abilityName: '再生力 · 圣灰涅槃',
+        abilityDesc:
+          '完全体无需进化。每场战斗拥有 1 次「圣灰涅槃」（受到致命伤害时以 35% 生命复活、清空虚弱/易伤并对全场施加 4 层灼烧）；每回合首次回复生命或净化负面状态时获得「🌈 虹光」（下次攻击伤害 +40%）！',
+        allAttackFlatBonus: 0,
+        fireBonusFlat: 0,
+        blazeThreshold: 0,
+        blazeBonus: 0,
+        startStrength: 0,
+        blockRetainCap: 0,
+        shieldedWaterBonus: 0,
+        postBattleHeal: 0,
+        overhealToBlock: false,
+        healSplashDamage: 0,
+        sacredAshRevives: 1,
+        rainbowOnHealOrCleanse: true,
+      },
+    ],
+  },
 };
 
 export const STARTER_ORDER = [
@@ -787,6 +836,7 @@ export const STARTER_ORDER = [
   'gastly',
   'mewtwo',
   'togepi',
+  'hooh',
 ] as const;
 
 export function getPokemonLine(lineId: string): PlayablePokemonLine {

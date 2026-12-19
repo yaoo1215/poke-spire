@@ -744,6 +744,12 @@ function createMirrorBossEnemy(run: RunState): EnemyInstance {
       icon: '🌸',
       desc: '每回合开始自动生成 10 点妖精护盾',
     },
+    hooh: {
+      id: 'thick_fat',
+      name: '镜像圣灰护体',
+      icon: '🔥',
+      desc: '受到的灼烧与寒霜叠加量减半',
+    },
   };
 
   const passive = passiveByLine[run.pokemonLineId] ?? passiveByLine.mewtwo;
@@ -1656,6 +1662,8 @@ export function startCombat(run: RunState, floor: number, nodeType: MapNodeType)
     reversalDrawTriggeredThisTurn: false,
     playedBlessedCardThisTurn: false,
     lastPlayedCardThisTurn: null,
+    sacredAshCharges: stage.sacredAshRevives ?? 0,
+    rainbowTriggeredThisTurn: false,
     cardsPlayedThisTurn: 0,
     focusSashUsed: false,
     sitrusUsed: false,
@@ -1887,6 +1895,53 @@ function applyFrostToEnemy(
   return { ...enemy, statuses };
 }
 
+function trySacredAshRevive(
+  hp: number,
+  maxHp: number,
+  sacredAshCharges: number,
+  playerStatuses: StatusEffects,
+  enemies: EnemyInstance[],
+  items: string[],
+  popups: FloatingPopup[],
+  log: CombatLogEntry[],
+  hitEnemyUids: string[]
+): { hp: number; sacredAshCharges: number; revived: boolean } {
+  if (hp > 0 || sacredAshCharges <= 0) {
+    return { hp, sacredAshCharges, revived: false };
+  }
+  const hasAshItem = items.includes('sacred_ash_item');
+  const ratio = hasAshItem ? 0.6 : 0.35;
+  const reviveHp = Math.max(1, Math.round(maxHp * ratio));
+  playerStatuses.weak = 0;
+  playerStatuses.vulnerable = 0;
+  const burnAmt = 4 + (hasAshItem ? 3 : 0);
+  for (let i = 0; i < enemies.length; i++) {
+    if (enemies[i].hp > 0) {
+      const applied = adjustThermalStackForThickFat(enemies[i], burnAmt, popups);
+      enemies[i].statuses.burn += applied;
+      hitEnemyUids.push(enemies[i].uid);
+      popups.push({
+        id: nextEventId(),
+        targetId: enemies[i].uid,
+        text: `🔥 涅槃灼烧 +${applied}`,
+        color: '#f59e0b',
+      });
+    }
+  }
+  popups.push({
+    id: nextEventId(),
+    targetId: 'player',
+    text: `🔥 圣灰涅槃! (+${reviveHp}HP)`,
+    color: '#fbbf24',
+  });
+  log.push({
+    id: nextEventId(),
+    text: `🔥【圣灰涅槃】发动！凤王自灰烬中重生（恢复至 ${reviveHp} HP），净化全部虚弱/易伤，并对全场施加 ${burnAmt} 层灼烧！`,
+    tone: 'heal',
+  });
+  return { hp: reviveHp, sacredAshCharges: sacredAshCharges - 1, revived: true };
+}
+
 function applyPlayerHeal(
   amount: number,
   hp: number,
@@ -1896,9 +1951,10 @@ function applyPlayerHeal(
   stage: ReturnType<typeof getPokemonStage>,
   popups: FloatingPopup[],
   log: CombatLogEntry[],
-  hitEnemyUids: string[]
-): { hp: number; playerBlock: number; enemies: EnemyInstance[] } {
-  if (amount <= 0) return { hp, playerBlock, enemies };
+  hitEnemyUids: string[],
+  playerStatuses?: StatusEffects
+): { hp: number; playerBlock: number; enemies: EnemyInstance[]; actualHeal: number } {
+  if (amount <= 0) return { hp, playerBlock, enemies, actualHeal: 0 };
 
   const actualHeal = Math.min(amount, maxHp - hp);
   const nextHp = hp + actualHeal;
@@ -1944,7 +2000,32 @@ function applyPlayerHeal(
     }
   }
 
-  return { hp: nextHp, playerBlock: nextBlock, enemies: nextEnemies };
+  // 凤王能力「虹色之翼」：实际回复生命时对全场造成圣火伤害并施加灼烧！
+  if (actualHeal > 0 && playerStatuses && (playerStatuses.rainbowWingsDmg ?? 0) > 0) {
+    for (let i = 0; i < nextEnemies.length; i++) {
+      if (nextEnemies[i].hp > 0) {
+        const res = dealDamageToEnemy(
+          nextEnemies[i],
+          playerStatuses.rainbowWingsDmg,
+          popups,
+          log,
+          { popupLabel: `🌈 -${playerStatuses.rainbowWingsDmg}`, color: '#fbbf24' }
+        );
+        nextEnemies[i] = res.enemy;
+        if ((playerStatuses.rainbowWingsBurn ?? 0) > 0) {
+          const applied = adjustThermalStackForThickFat(
+            nextEnemies[i],
+            playerStatuses.rainbowWingsBurn,
+            popups
+          );
+          nextEnemies[i].statuses.burn += applied;
+        }
+        hitEnemyUids.push(nextEnemies[i].uid);
+      }
+    }
+  }
+
+  return { hp: nextHp, playerBlock: nextBlock, enemies: nextEnemies, actualHeal };
 }
 
 function checkSitrusBerry(
@@ -2182,10 +2263,42 @@ export function playCardInCombat(
   let energyReversalUsedThisTurn = Boolean(combat.energyReversalUsedThisTurn);
   let reversalDrawTriggeredThisTurn = Boolean(combat.reversalDrawTriggeredThisTurn);
   let playedBlessedCardThisTurn = Boolean(combat.playedBlessedCardThisTurn);
+  let sacredAshCharges = combat.sacredAshCharges ?? 0;
+  let rainbowTriggeredThisTurn = Boolean(combat.rainbowTriggeredThisTurn);
   let extraDrawFromExhaust = 0;
   let extraDrawFromPsy = 0;
   let extraDrawFromReversal = 0;
   let extraDrawFromBlessing = 0;
+  let extraDrawFromHooh = 0;
+  let burnAwayExtraDmg = 0;
+
+  const tryTriggerRainbow = () => {
+    if (!stage.rainbowOnHealOrCleanse || rainbowTriggeredThisTurn) return;
+    rainbowTriggeredThisTurn = true;
+    playerStatuses.nextAttackBonusPct = (playerStatuses.nextAttackBonusPct ?? 0) + 40;
+    if (run.items.includes('rainbow_wing_item')) {
+      extraDrawFromHooh += 1;
+      playerBlock += 4;
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: '🌈 虹光+40% (+1牌+4盾)',
+        color: '#fbbf24',
+      });
+    } else {
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: '🌈 虹光 (下次攻击+40%)',
+        color: '#fbbf24',
+      });
+    }
+    log.push({
+      id: nextEventId(),
+      text: '🌈【再生力 · 虹光】触发：本回合你的下一张攻击牌伤害 +40%！',
+      tone: 'system',
+    });
+  };
   const cardsPlayedBefore = combat.cardsPlayedThisTurn;
   const nextCardsPlayed = virtualCast ? cardsPlayedBefore : cardsPlayedBefore + 1;
   const prevLastPlayedCard = combat.lastPlayedCardThisTurn ?? null;
@@ -2229,11 +2342,15 @@ export function playCardInCombat(
       stage,
       popups,
       log,
-      hitEnemyUids
+      hitEnemyUids,
+      playerStatuses
     );
     nextHp = hRes.hp;
     playerBlock = hRes.playerBlock;
     enemies = hRes.enemies;
+    if (hRes.actualHeal > 0) {
+      tryTriggerRainbow();
+    }
   }
 
   // 3. Block gain & Double Block (Iron Defense)
@@ -2281,6 +2398,13 @@ export function playCardInCombat(
         text: `「${def.name}」触发睡眠共鸣：力量翻倍（+${strGain}）！`,
         tone: 'system',
       });
+    }
+    if (
+      vals.bonusStrengthIfTargetBurned &&
+      resolvedTargetUid &&
+      enemies.some((e) => e.uid === resolvedTargetUid && e.hp > 0 && e.statuses.burn > 0)
+    ) {
+      strGain += vals.bonusStrengthIfTargetBurned;
     }
     playerStatuses.strength += strGain;
     popups.push({
@@ -2352,7 +2476,93 @@ export function playCardInCombat(
         text: '🍑 负面状态清除!',
         color: '#4ade80',
       });
+      tryTriggerRainbow();
     }
+  }
+  if (vals.cleanseDebuffCount && vals.cleanseDebuffCount > 0) {
+    let rem = vals.cleanseDebuffCount;
+    let clearedAny = false;
+    if (playerStatuses.weak > 0 && rem > 0) {
+      const cut = Math.min(rem, playerStatuses.weak);
+      playerStatuses.weak -= cut;
+      rem -= cut;
+      clearedAny = true;
+    }
+    if (playerStatuses.vulnerable > 0 && rem > 0) {
+      const cut = Math.min(rem, playerStatuses.vulnerable);
+      playerStatuses.vulnerable -= cut;
+      rem -= cut;
+      clearedAny = true;
+    }
+    if (clearedAny) {
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: '🪶 净焰净化!',
+        color: '#fbbf24',
+      });
+      if (vals.drawIfCleansed) {
+        extraDrawFromHooh += 1;
+      }
+      tryTriggerRainbow();
+    }
+  }
+  if (vals.burnAwayBonusPerDebuff) {
+    let clearedTypes = 0;
+    if (playerStatuses.weak > 0) {
+      playerStatuses.weak = 0;
+      clearedTypes += 1;
+    }
+    if (playerStatuses.vulnerable > 0) {
+      playerStatuses.vulnerable = 0;
+      clearedTypes += 1;
+    }
+    if (clearedTypes > 0) {
+      burnAwayExtraDmg = clearedTypes * vals.burnAwayBonusPerDebuff;
+      const bGain = clearedTypes * (vals.burnAwayBlockPerDebuff ?? 0);
+      if (bGain > 0) playerBlock += bGain;
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: `🌅 燃尽+${burnAwayExtraDmg}伤 +${bGain}盾`,
+        color: '#f59e0b',
+      });
+      tryTriggerRainbow();
+    }
+  }
+  if (vals.exhaustOneStatusInHand) {
+    const statusIdx = hand.findIndex((c) => getCardDef(c.defId).cardType === 'status');
+    if (statusIdx !== -1) {
+      const [purged] = hand.splice(statusIdx, 1);
+      exhaustPile.push(purged);
+      popups.push({
+        id: nextEventId(),
+        targetId: 'player',
+        text: `💧 净化「${getCardDef(purged.defId).name}」!`,
+        color: '#38bdf8',
+      });
+      tryTriggerRainbow();
+    }
+  }
+  if (vals.grantSacredAshRevive) {
+    sacredAshCharges = Math.min(2, sacredAshCharges + vals.grantSacredAshRevive);
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: `🔥 圣灰涅槃 (${sacredAshCharges}/2)`,
+      color: '#fbbf24',
+    });
+  }
+  if (vals.rainbowWingsDmg) {
+    playerStatuses.rainbowWingsDmg = (playerStatuses.rainbowWingsDmg ?? 0) + vals.rainbowWingsDmg;
+    playerStatuses.rainbowWingsBurn =
+      (playerStatuses.rainbowWingsBurn ?? 0) + (vals.rainbowWingsBurn ?? 2);
+    popups.push({
+      id: nextEventId(),
+      targetId: 'player',
+      text: `🌈 虹色之翼激活!`,
+      color: '#fbbf24',
+    });
   }
   if (vals.exhaustStatusInHand) {
     const purged: CardInstance[] = [];
@@ -3040,6 +3250,7 @@ export function playCardInCombat(
         if (enemies[idx].hp <= 0) break;
         const dmg =
           computeCardDamage(runForDmg, combatForDmg, card, enemies[idx]) +
+          burnAwayExtraDmg +
           (virtualCast?.metronomeBonusDmg ?? 0);
         const res = dealDamageToEnemy(enemies[idx], dmg, popups, log, {
           isDirectAttack: true,
@@ -3202,6 +3413,20 @@ export function playCardInCombat(
           targetId: enemies[idx].uid,
           text: `+${applied} 灼烧`,
           color: '#fb923c',
+        });
+      }
+      if (vals.burnIfHpAbovePct && nextHp / run.maxHp >= vals.burnIfHpAbovePct.pct) {
+        const applied = adjustThermalStackForThickFat(
+          enemies[idx],
+          vals.burnIfHpAbovePct.burn + burnBonus,
+          popups
+        );
+        enemies[idx].statuses.burn += applied;
+        popups.push({
+          id: nextEventId(),
+          targetId: enemies[idx].uid,
+          text: `🔥 苍穹+${applied}灼烧`,
+          color: '#f59e0b',
         });
       }
       if (vals.doubleBurn && enemies[idx].statuses.burn > 0) {
@@ -3630,7 +3855,11 @@ export function playCardInCombat(
   }
 
   cardsToDraw +=
-    extraDrawFromExhaust + extraDrawFromPsy + extraDrawFromReversal + extraDrawFromBlessing;
+    extraDrawFromExhaust +
+    extraDrawFromPsy +
+    extraDrawFromReversal +
+    extraDrawFromBlessing +
+    extraDrawFromHooh;
 
   // 菊子·耿鬼 / 骑拉帝纳【诅咒之躯】& 阿尔宙斯【神奇×妖怪石板】& Mega 超梦 Y【精神支配】：每打出 3 张牌塞入污染牌！
   for (let i = 0; i < enemies.length; i++) {
@@ -3790,6 +4019,8 @@ export function playCardInCombat(
       reversalDrawTriggeredThisTurn,
       playedBlessedCardThisTurn,
       lastPlayedCardThisTurn: nextLastPlayedCard,
+      sacredAshCharges,
+      rainbowTriggeredThisTurn,
       cardsPlayedThisTurn: nextCardsPlayed,
       sitrusUsed,
       phase: nextPhase,
@@ -4057,6 +4288,7 @@ function finalizeEndPlayerTurn(run: RunState, retainedUids: string[]): RunState 
   let playerBlock = combat.playerBlock;
   let focusSashUsed = combat.focusSashUsed;
   let sitrusUsed = combat.sitrusUsed;
+  let sacredAshCharges = combat.sacredAshCharges ?? 0;
   let playerWasHit = false;
   let pendingSolarBeam = combat.pendingSolarBeam;
   let pendingPhantomStrike = combat.pendingPhantomStrike ?? null;
@@ -4193,7 +4425,21 @@ function finalizeEndPlayerTurn(run: RunState, retainedUids: string[]): RunState 
           text: `❄️ 手牌中的「${hDef.name}」未清理，造成 ${rem} 点寒冻伤害！`,
           tone: 'damage',
         });
-        if (nextHp <= 0 && run.items.includes('focus_sash') && !focusSashUsed) {
+        const ashRes = trySacredAshRevive(
+          nextHp,
+          run.maxHp,
+          sacredAshCharges,
+          playerStatuses,
+          enemies,
+          run.items,
+          popups,
+          log,
+          hitEnemyUids
+        );
+        if (ashRes.revived) {
+          nextHp = ashRes.hp;
+          sacredAshCharges = ashRes.sacredAshCharges;
+        } else if (nextHp <= 0 && run.items.includes('focus_sash') && !focusSashUsed) {
           nextHp = 1;
           playerBlock += 12;
           focusSashUsed = true;
@@ -4600,7 +4846,21 @@ function finalizeEndPlayerTurn(run: RunState, retainedUids: string[]): RunState 
                 });
               }
 
-              if (nextHp <= 0 && run.items.includes('focus_sash') && !focusSashUsed) {
+              const ashRes = trySacredAshRevive(
+                nextHp,
+                run.maxHp,
+                sacredAshCharges,
+                playerStatuses,
+                enemies,
+                run.items,
+                popups,
+                log,
+                hitEnemyUids
+              );
+              if (ashRes.revived) {
+                nextHp = ashRes.hp;
+                sacredAshCharges = ashRes.sacredAshCharges;
+              } else if (nextHp <= 0 && run.items.includes('focus_sash') && !focusSashUsed) {
                 nextHp = 1;
                 playerBlock += 12;
                 focusSashUsed = true;
@@ -5521,6 +5781,8 @@ function finalizeEndPlayerTurn(run: RunState, retainedUids: string[]): RunState 
       reversalDrawTriggeredThisTurn: false,
       playedBlessedCardThisTurn: false,
       lastPlayedCardThisTurn: null,
+      sacredAshCharges,
+      rainbowTriggeredThisTurn: false,
       cardsPlayedThisTurn: 0,
       focusSashUsed,
       sitrusUsed,

@@ -26,6 +26,7 @@ export type CardPoolId =
   | 'consumable'
   | 'status'
   | 'token'
+  | 'hooh_shared'
   | `type:${PokemonType}`
   | `signature:${string}`;
 
@@ -54,7 +55,10 @@ export type ArchetypeTag =
   | '绞杀'
   | '恩赐'
   | '畏缩'
-  | '挥指';
+  | '挥指'
+  | '圣火'
+  | '虹光'
+  | '三圣';
 
 export interface CardValues {
   damage?: number;
@@ -190,6 +194,17 @@ export interface CardValues {
   encoreLastCard?: boolean;
   blessAllOtherHand?: number;
   firstBlessedDrawEnergy?: boolean;
+  // Fire/Flying / Ho-Oh mechanics
+  burnIfHpAbovePct?: { pct: number; burn: number };
+  bonusStrengthIfTargetBurned?: number;
+  cleanseDebuffCount?: number;
+  drawIfCleansed?: boolean;
+  burnAwayBonusPerDebuff?: number;
+  burnAwayBlockPerDebuff?: number;
+  exhaustOneStatusInHand?: boolean;
+  grantSacredAshRevive?: number;
+  rainbowWingsDmg?: number;
+  rainbowWingsBurn?: number;
 }
 
 export interface CardDefinition {
@@ -277,6 +292,9 @@ export interface StatusEffects {
   flinch: number; // Enemy: halves attack dmg this turn
   flinchStun: number; // Enemy: skips this turn (from Flinch + Paralyze, once per enemy per combat)
   flinchStunnedOnce?: boolean; // Enemy: tracks whether already skipped once by Flinch
+  // Ho-Oh mechanics
+  rainbowWingsDmg: number; // Player power: deals X dmg to all enemies when healing
+  rainbowWingsBurn: number; // Player power: applies Y burn to all enemies when healing
 }
 
 export interface PokemonStage {
@@ -330,6 +348,9 @@ export interface PokemonStage {
   blessingHealPerStack?: number;
   blessedCostDiscount?: boolean;
   startRandomBlessedCards?: number;
+  // Ho-Oh line ability
+  sacredAshRevives?: number;
+  rainbowOnHealOrCleanse?: boolean;
 }
 
 export interface PlayablePokemonLine {
@@ -343,6 +364,7 @@ export interface PlayablePokemonLine {
   starterDeckDefIds: string[];
   branchEvolutionStages?: number[]; // e.g., [1, 2] for Mega Mewtwo X vs Mega Mewtwo Y
   singleEvolutionOnly?: boolean;
+  noEvolution?: boolean;
   stages: PokemonStage[];
 }
 
@@ -543,6 +565,8 @@ export interface CombatState {
   reversalDrawTriggeredThisTurn?: boolean;
   playedBlessedCardThisTurn?: boolean;
   lastPlayedCardThisTurn?: { defId: string; upgraded: boolean } | null;
+  sacredAshCharges?: number;
+  rainbowTriggeredThisTurn?: boolean;
   cardsPlayedThisTurn: number;
   focusSashUsed: boolean;
   sitrusUsed: boolean;

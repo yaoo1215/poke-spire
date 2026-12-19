@@ -367,6 +367,23 @@ export const CombatScreen: React.FC<CombatScreenProps> = ({
                 💧 水压 {combat.playerStatuses.waterPressure}/5
               </span>
             )}
+            {(combat.sacredAshCharges ?? 0) > 0 && (
+              <span
+                className="status-chip burn"
+                title="受到致命伤害时以 35%（圣灰道具 60%）生命复活、清空虚弱/易伤并对全场施加灼烧"
+              >
+                🔥 圣灰涅槃 ×{combat.sacredAshCharges}
+              </span>
+            )}
+            {(combat.playerStatuses.rainbowWingsDmg ?? 0) > 0 && (
+              <span
+                className="status-chip sunny"
+                title="每当实际回复生命时，对所有敌人造成圣火伤害并施加灼烧"
+              >
+                🌈 虹色之翼 {combat.playerStatuses.rainbowWingsDmg}伤/
+                {combat.playerStatuses.rainbowWingsBurn}烧
+              </span>
+            )}
             {combat.pendingSolarBeam && (
               <span
                 className="status-chip sunny"
